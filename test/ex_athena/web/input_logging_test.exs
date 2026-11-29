@@ -320,7 +320,27 @@ defmodule ExAthena.Web.InputLoggingTest do
       refute_secret(log)
     end
 
-    test "SASL reports of a crashed process never reach a handler" do
+    # Elixir drops SASL reports unless a project sets `handle_sasl_reports:
+    # true`. Turn that on in place, so the translator keeps its spot after
+    # the crash filter, and check that the crash filter drops them itself.
+    defp handle_sasl_reports do
+      filters = :logger.get_primary_config().filters
+      on_exit(fn -> :logger.set_primary_config(:filters, filters) end)
+
+      :ok =
+        :logger.set_primary_config(
+          :filters,
+          Enum.map(filters, fn
+            {:logger_translator, {fun, config}} ->
+              {:logger_translator, {fun, %{config | sasl: true}}}
+
+            other ->
+              other
+          end)
+        )
+    end
+
+    test "SASL reports never reach a handler, even with SASL reports turned on" do
       test = self()
       handler = :ex_athena_probe_handler
 
@@ -331,18 +351,48 @@ defmodule ExAthena.Web.InputLoggingTest do
         })
 
       on_exit(fn -> :logger.remove_handler(handler) end)
+      handle_sasl_reports()
       Process.flag(:trap_exit, true)
 
-      {:ok, pid} = GenServer.start_link(Crasher, %{typed: @secret})
+      # A supervisor's progress and child reports quote the child's start
+      # arguments; proc_lib's crash report quotes the mailbox and state.
+      child = %{
+        id: :typed,
+        start: {GenServer, :start_link, [Crasher, %{typed: "start-#{@secret}"}]},
+        restart: :temporary
+      }
+
+      {:ok, sup} = Supervisor.start_link([child], strategy: :one_for_one)
+      [{:typed, pid, _, _}] = Supervisor.which_children(sup)
+      ref = Process.monitor(pid)
       GenServer.cast(pid, {:input, "keys-#{@secret}"})
-      assert_receive {:EXIT, ^pid, _}, 2_000
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}, 2_000
       :proc_lib.spawn(fn -> raise "sasl-#{@secret}" end)
+
+      # Older code still reports through `:error_logger`, tagged by type.
+      :error_logger.error_report(:supervisor_report, [{:args, "legacy-#{@secret}"}])
+      :error_logger.error_report(:crash_report, [{:args, "legacy-#{@secret}"}])
+      :error_logger.info_report(:progress, [{:args, "legacy-#{@secret}"}])
       Process.sleep(300)
 
-      events = drain()
-      assert events != []
-      domains = for {:probe_event, %{meta: meta}} <- events, do: Map.get(meta, :domain, [])
-      refute Enum.any?(domains, &match?([:otp, :sasl | _], &1))
+      events = for {:probe_event, event} <- drain(), do: event
+      assert Enum.any?(events, &match?(%{meta: %{domain: [:otp | _]}}, &1))
+      refute_secret(inspect(events, limit: :infinity, printable_limit: :infinity))
+    end
+
+    test "the SASL filter passes any other event, malformed ones included" do
+      for event <- [
+            %{meta: %{domain: [:otp]}, msg: {:string, "x"}},
+            %{meta: %{domain: :otp}},
+            %{meta: %{domain: [:otp | :sasl]}},
+            %{meta: %{domain: []}},
+            %{meta: %{}},
+            %{meta: :bad},
+            %{},
+            :bad
+          ] do
+        assert ExAthena.Web.CrashLog.drop_sasl(event, []) == :ignore
+      end
     end
 
     test "a reason of an unexpected shape keeps the filter installed" do

@@ -34,11 +34,7 @@ defmodule ExAthena.Web.CrashLog do
     # SASL reports (a process, supervisor or start call dump, with the mailbox
     # and start arguments) are off by default, but a project can turn them
     # on. Drop them here, since this filter reads none of their shapes.
-    :ok =
-      :logger.add_primary_filter(
-        @sasl_filter_id,
-        {&:logger_filters.domain/2, {:stop, :sub, [:otp, :sasl]}}
-      )
+    :ok = :logger.add_primary_filter(@sasl_filter_id, {&__MODULE__.drop_sasl/2, []})
   end
 
   @doc "Removes the filter. Safe when absent."
@@ -48,6 +44,18 @@ defmodule ExAthena.Web.CrashLog do
     _ = :logger.remove_primary_filter(@sasl_filter_id)
     :ok
   end
+
+  # OTP tags its SASL reports `[:otp, :sasl]`. Code that still reports
+  # through `:error_logger` tags each with its type alone: the three SASL
+  # report types from before OTP 21.
+  @doc false
+  def drop_sasl(%{meta: %{domain: [:otp, :sasl | _]}}, _extra), do: :stop
+
+  def drop_sasl(%{meta: %{domain: [type | _]}}, _extra)
+      when type in [:supervisor_report, :crash_report, :progress],
+      do: :stop
+
+  def drop_sasl(_event, _extra), do: :ignore
 
   @doc false
   def filter(event, extra) do
