@@ -527,6 +527,27 @@ defmodule ExAthena.Providers.ReqLLMGeminiTest do
       refute log =~ "tea"
     end
 
+    test "the app setting log_bodies: false keeps a query's text out of the log", ctx do
+      stub_generate(ctx.bypass)
+      saved = Application.fetch_env(:ex_athena, :log_bodies)
+      Application.put_env(:ex_athena, :log_bodies, false)
+
+      on_exit(fn ->
+        case saved do
+          {:ok, value} -> Application.put_env(:ex_athena, :log_bodies, value)
+          :error -> Application.delete_env(:ex_athena, :log_bodies)
+        end
+      end)
+
+      log =
+        capture_log([level: :debug], fn ->
+          assert {:ok, _} = ExAthena.query(@user_sentinel, opts(ctx))
+        end)
+
+      assert log =~ "←done"
+      refute log =~ @user_sentinel
+    end
+
     test "with log_bodies: false a successful stream logs no text, thought or tool arguments",
          ctx do
       stub_stream(ctx.bypass, [

@@ -25,11 +25,14 @@ defmodule ExAthena.Web.InputLoggingTest do
           do: {key, Application.fetch_env(:ex_athena, key)}
 
     saved_filter = Application.fetch_env(:phoenix, :filter_parameters)
+    saved_bodies = Application.fetch_env(:ex_athena, :log_bodies)
     saved_level = Logger.level()
+    on_exit(&ExAthena.Web.CrashLog.uninstall/0)
 
     on_exit(fn ->
       Logger.configure(level: saved_level)
       restore(:phoenix, :filter_parameters, saved_filter)
+      restore(:ex_athena, :log_bodies, saved_bodies)
       for {key, value} <- saved, do: restore(:ex_athena, key, value)
     end)
 
@@ -112,6 +115,251 @@ defmodule ExAthena.Web.InputLoggingTest do
 
     assert log =~ "save_settings"
     refute_secret(log)
+  end
+
+  test "configure turns off the model provider's logging of chat text" do
+    refute Application.fetch_env!(:ex_athena, :log_bodies)
+  end
+
+  defmodule Crasher do
+    use GenServer
+    def init(state), do: {:ok, state}
+    def handle_cast({:input, data}, _state), do: raise("shell gone: #{data}")
+    def handle_cast({:match, value}, _state), do: %{"t" => 1} = value
+    def handle_cast({:call, other, request}, _state), do: GenServer.call(other, request, 100)
+  end
+
+  test "a crash report names neither the typed message nor the state" do
+    Process.flag(:trap_exit, true)
+    {:ok, pid} = GenServer.start_link(Crasher, %{typed: "state-#{@secret}"})
+
+    log =
+      capture_log([level: :debug], fn ->
+        GenServer.cast(pid, {:input, "keys-#{@secret}"})
+        assert_receive {:EXIT, ^pid, _}, 2_000
+      end)
+
+    assert log =~ "RuntimeError"
+    refute_secret(log)
+  end
+
+  test "a crash on an event nothing handles does not print its arguments", %{conn: conn} do
+    Process.flag(:trap_exit, true)
+    {:ok, view, _html} = live(conn, "/")
+
+    log =
+      capture_log([level: :debug], fn ->
+        catch_exit(render_hook(view, "send", %{"txt" => @secret}))
+      end)
+
+    assert log =~ "FunctionClauseError"
+    refute_secret(log)
+  end
+
+  test "a GenServer that cannot match its message does not print it" do
+    Process.flag(:trap_exit, true)
+    {:ok, pid} = GenServer.start_link(Crasher, %{})
+
+    log =
+      capture_log([level: :debug], fn ->
+        GenServer.cast(pid, {:other, "keys-#{@secret}"})
+        assert_receive {:EXIT, ^pid, _}, 2_000
+      end)
+
+    assert log =~ "terminating"
+    refute_secret(log)
+  end
+
+  describe "crash reports" do
+    defmodule Strict do
+      def only(:ok), do: :ok
+    end
+
+    defmodule Machine do
+      @behaviour :gen_statem
+      def callback_mode, do: :handle_event_function
+      def init(arg), do: {:ok, :idle, arg}
+      def handle_event(:cast, {:in, _data}, :idle, _arg), do: Strict.only(:never)
+    end
+
+    defmodule Slow do
+      use GenServer
+      def init(arg), do: {:ok, arg}
+      def handle_call(_msg, _from, state), do: {:noreply, state}
+    end
+
+    defmodule ProbeHandler do
+      def log(event, %{config: %{test: test}}), do: send(test, {:probe_event, event})
+    end
+
+    defp drain do
+      receive do
+        {:probe_event, _} = msg -> [msg | drain()]
+      after
+        0 -> []
+      end
+    end
+
+    defp crash_log(fun) do
+      Process.flag(:trap_exit, true)
+      capture_log([level: :debug], fun)
+    end
+
+    test "a Task that cannot match its argument does not print it" do
+      log =
+        crash_log(fn ->
+          {:ok, sup} = Task.Supervisor.start_link()
+          Task.Supervisor.start_child(sup, fn -> Strict.only("task-#{@secret}") end)
+          Process.sleep(300)
+        end)
+
+      assert log =~ "FunctionClauseError"
+      refute_secret(log)
+    end
+
+    test "a gen_statem crash does not print its message, state or arguments" do
+      {:ok, pid} = :gen_statem.start_link(Machine, %{typed: "state-#{@secret}"}, [])
+
+      log =
+        crash_log(fn ->
+          :gen_statem.cast(pid, {:in, "keys-#{@secret}"})
+          assert_receive {:EXIT, ^pid, _}, 2_000
+        end)
+
+      assert log =~ "terminating"
+      refute_secret(log)
+    end
+
+    test "a failed call does not print the request" do
+      {:ok, pid} = GenServer.start_link(Slow, %{})
+
+      log =
+        crash_log(fn ->
+          {:ok, caller} =
+            Task.Supervisor.start_link()
+
+          Task.Supervisor.async_nolink(caller, fn ->
+            GenServer.call(pid, {:push_message, "call-#{@secret}"}, 100)
+          end)
+
+          Process.sleep(500)
+        end)
+
+      assert log =~ "terminating"
+      refute_secret(log)
+    end
+
+    test "a match error does not print the value it failed to match" do
+      {:ok, pid} = GenServer.start_link(Crasher, %{})
+
+      log =
+        crash_log(fn ->
+          GenServer.cast(pid, {:match, %{"t" => @secret}})
+          assert_receive {:EXIT, ^pid, _}, 2_000
+        end)
+
+      assert log =~ ":badmatch"
+      refute_secret(log)
+    end
+
+    test "a server that dies on a failed call does not print the request" do
+      {:ok, slow} = GenServer.start_link(Slow, %{})
+      {:ok, pid} = GenServer.start_link(Crasher, %{})
+
+      log =
+        crash_log(fn ->
+          GenServer.cast(pid, {:call, slow, {:push_message, "call-#{@secret}"}})
+          assert_receive {:EXIT, ^pid, _}, 2_000
+        end)
+
+      assert log =~ "terminating"
+      assert log =~ "GenServer"
+      refute_secret(log)
+    end
+
+    test "a plain process that crashes does not print its reason" do
+      log =
+        crash_log(fn ->
+          spawn(fn -> raise "plain-#{@secret}" end)
+          Process.sleep(300)
+        end)
+
+      assert log =~ "Error in a process"
+      refute_secret(log)
+    end
+
+    test "a stacktrace with an improper argument list keeps the filter installed" do
+      {:ok, pid} = GenServer.start_link(Slow, %{})
+      reason = {%RuntimeError{message: "msg-#{@secret}"}, [{Strict, :only, [@secret | 2], []}]}
+
+      log =
+        crash_log(fn ->
+          GenServer.stop(pid, reason)
+          assert_receive {:EXIT, ^pid, _}, 2_000
+        end)
+
+      assert log =~ "RuntimeError"
+      refute log =~ "withheld"
+      refute_secret(log)
+
+      assert Enum.any?(
+               :logger.get_primary_config().filters,
+               &match?({:ex_athena_web_crash_log, _}, &1)
+             )
+    end
+
+    test "a Task started with a function and arguments does not print the arguments" do
+      log =
+        crash_log(fn ->
+          {:ok, sup} = Task.Supervisor.start_link()
+          Task.Supervisor.start_child(sup, Strict, :only, ["task-#{@secret}"])
+          Process.sleep(300)
+        end)
+
+      assert log =~ "terminating"
+      refute_secret(log)
+    end
+
+    test "SASL reports of a crashed process never reach a handler" do
+      test = self()
+      handler = :ex_athena_probe_handler
+
+      :ok =
+        :logger.add_handler(handler, __MODULE__.ProbeHandler, %{
+          level: :all,
+          config: %{test: test}
+        })
+
+      on_exit(fn -> :logger.remove_handler(handler) end)
+      Process.flag(:trap_exit, true)
+
+      {:ok, pid} = GenServer.start_link(Crasher, %{typed: @secret})
+      GenServer.cast(pid, {:input, "keys-#{@secret}"})
+      assert_receive {:EXIT, ^pid, _}, 2_000
+      :proc_lib.spawn(fn -> raise "sasl-#{@secret}" end)
+      Process.sleep(300)
+
+      events = drain()
+      assert events != []
+      domains = for {:probe_event, %{meta: meta}} <- events, do: Map.get(meta, :domain, [])
+      refute Enum.any?(domains, &match?([:otp, :sasl | _], &1))
+    end
+
+    test "a reason of an unexpected shape keeps the filter installed" do
+      {:ok, pid} = GenServer.start_link(Slow, %{})
+
+      log =
+        crash_log(fn ->
+          GenServer.stop(pid, {:bad, [1 | 2], @secret})
+          assert_receive {:EXIT, ^pid, _}, 2_000
+        end)
+
+      refute_secret(log)
+
+      assert Enum.any?(:logger.get_primary_config() |> Map.get(:filters), fn {id, _} ->
+               id == :ex_athena_web_crash_log
+             end)
+    end
   end
 
   @tag :tmp_dir

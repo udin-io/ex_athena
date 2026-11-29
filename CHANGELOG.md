@@ -173,7 +173,9 @@ minor version. Nobody has published it yet.
   every event's values at debug level, so a password typed into the terminal,
   a chat message or an API key saved in settings reached the console and the
   `--log` file. `mix athena.web` now logs only that an event arrived, with
-  each value shown as `[FILTERED]`.
+  each value shown as `[FILTERED]`. The same run no longer logs chat text in
+  the model provider's request lines (`log_bodies` is off), and a crash report
+  shows neither the message the process was handling nor its state.
 - **Another website can no longer reach the local web UI or its terminal**
   ([#302](https://github.com/udin-io/ex_athena/issues/302)). A page in
   another tab could point its own name at 127.0.0.1 and then load the UI,

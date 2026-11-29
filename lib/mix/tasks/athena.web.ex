@@ -133,6 +133,12 @@ defmodule Mix.Tasks.Athena.Web do
     # (terminal keystrokes, chat text, a pasted key), so no value is logged:
     # `{:keep, []}` prints each name with `[FILTERED]` and nothing else.
     Application.put_env(:phoenix, :filter_parameters, {:keep, []})
+
+    # The model provider logs each chat message at debug level too.
+    Application.put_env(:ex_athena, :log_bodies, false)
+
+    # A crashed process's report names its last message and state.
+    ExAthena.Web.CrashLog.install()
   end
 
   @doc """
