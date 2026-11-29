@@ -168,6 +168,23 @@ minor version. Nobody has published it yet.
 
 ### Fixed
 
+- **Another website can no longer reach the local web UI or its terminal**
+  ([#302](https://github.com/udin-io/ex_athena/issues/302)). A page in
+  another tab could point its own name at 127.0.0.1 and then load the UI,
+  open its websocket and run commands, since the origin check only compared
+  the page's origin with the name the request carried. `mix athena.web` now
+  answers only `localhost`, `127.0.0.1`, `[::1]` and the `--host` address
+  (on `--lan`, each address the machine holds); a socket opens only from a
+  page on one of those, on the server's own port; and another site's page
+  can link to the UI but not frame, script or fetch it. On `--lan`, open the
+  UI by the machine's IP address: a name such as `mymac.local` is refused,
+  since any name but `localhost` can be rebound. The tokened link's redirect
+  now stays on this server whatever path the link names, and the session
+  keeps a digest of the token, so LiveView's debug log of each mount no
+  longer prints it. A browser that opened the tokened link before this
+  release opens it once more. An empty `--token ""` now counts as no token,
+  so `--lan` still generates one, where before `?token=` let anyone in.
+
 - **The in-memory session stores keep their tables when a caller exits**
   ([#149](https://github.com/udin-io/ex_athena/issues/149)). The ETS,
   in-memory and JSONL stores made their tables on whichever process called
@@ -1649,8 +1666,10 @@ minor version. Nobody has published it yet.
   `--token` / `ATHENA_WEB_TOKEN`, auto-generated otherwise — printed as a
   tokened URL at startup and enforced both by a plug (HTTP) and a LiveView
   `on_mount` hook (the websocket, where plugs don't run). The websocket origin
-  check is no longer disabled: `check_origin: :conn` requires an exact
-  scheme/host/port match.
+  check is no longer disabled: `check_origin: :conn` requires the origin to
+  match the request's own scheme, host and port. That match let a page on a
+  rebound name through, since it sets both; #302 replaced it with a fixed
+  list of hosts.
   ([#134](https://github.com/udin-io/ex_athena/issues/134))
 
 ## v0.17.0 — Workspace confinement & sandboxing

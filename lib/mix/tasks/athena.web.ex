@@ -18,6 +18,11 @@ defmodule Mix.Tasks.Athena.Web do
   generated (or taken from `--token` / the `ATHENA_WEB_TOKEN` env var) and
   printed as part of the startup URL — open that tokened URL once per browser.
 
+  Whatever the bind, the server answers only `localhost`, `127.0.0.1`,
+  `[::1]` and the bound address (each address the machine holds under
+  `--lan`), so a page on another site cannot reach it by pointing its own
+  name at this machine (`ExAthena.Web.HostGuard`).
+
   For a full walkthrough — sidebar controls, session persistence, JSON provider
   setup, and screenshot tour — see the [Web UI guide](guides/web.md).
 
