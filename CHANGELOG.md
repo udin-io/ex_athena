@@ -168,6 +168,12 @@ minor version. Nobody has published it yet.
 
 ### Fixed
 
+- **The web UI no longer logs what you type**
+  ([#366](https://github.com/udin-io/ex_athena/issues/366)). LiveView printed
+  every event's values at debug level, so a password typed into the terminal,
+  a chat message or an API key saved in settings reached the console and the
+  `--log` file. `mix athena.web` now logs only that an event arrived, with
+  each value shown as `[FILTERED]`.
 - **Another website can no longer reach the local web UI or its terminal**
   ([#302](https://github.com/udin-io/ex_athena/issues/302)). A page in
   another tab could point its own name at 127.0.0.1 and then load the UI,
