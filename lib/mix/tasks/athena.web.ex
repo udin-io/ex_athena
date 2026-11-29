@@ -18,6 +18,11 @@ defmodule Mix.Tasks.Athena.Web do
   generated (or taken from `--token` / the `ATHENA_WEB_TOKEN` env var) and
   printed as part of the startup URL — open that tokened URL once per browser.
 
+  Whatever the bind, the server answers only `localhost`, `127.0.0.1`,
+  `[::1]` and the bound address (each address the machine holds under
+  `--lan`), so a page on another site cannot reach it by pointing its own
+  name at this machine (`ExAthena.Web.HostGuard`).
+
   For a full walkthrough — sidebar controls, session persistence, JSON provider
   setup, and screenshot tour — see the [Web UI guide](guides/web.md).
 
@@ -37,7 +42,7 @@ defmodule Mix.Tasks.Athena.Web do
 
   use Mix.Task
 
-  alias ExAthena.Web.Sessions
+  alias ExAthena.Web.{HostGuard, Sessions}
 
   # Displayed to the user and used as the default token path. Kept in `~` form
   # so the startup banner reads `Token saved to ~/.ex_athena/web/token`; the
@@ -55,8 +60,7 @@ defmodule Mix.Tasks.Athena.Web do
       Mix.shell().info("Logging to #{path}")
     end
 
-    Application.put_env(:ex_athena, ExAthena.Web.Endpoint, endpoint_config(settings))
-    Application.put_env(:ex_athena, ExAthena.Web.Auth, token: settings.token)
+    configure(settings)
 
     children = [
       {Phoenix.PubSub, name: ExAthena.PubSub},
@@ -99,7 +103,10 @@ defmodule Mix.Tasks.Athena.Web do
       end
 
     ip = parse_ip!(host)
-    token = parsed[:token] || blank_to_nil(env["ATHENA_WEB_TOKEN"]) || default_token(ip)
+
+    token =
+      blank_to_nil(parsed[:token]) || blank_to_nil(env["ATHENA_WEB_TOKEN"]) ||
+        default_token(ip)
 
     %{
       ip: ip,
@@ -111,18 +118,30 @@ defmodule Mix.Tasks.Athena.Web do
   end
 
   @doc """
+  Puts the resolved settings in the application env the endpoint and its
+  gates read at start, as `run/1` does before the endpoint starts.
+  """
+  @spec configure(map()) :: :ok
+  def configure(settings) do
+    Application.put_env(:ex_athena, ExAthena.Web.Endpoint, endpoint_config(settings))
+    Application.put_env(:ex_athena, ExAthena.Web.Auth, token: settings.token)
+    Application.put_env(:ex_athena, ExAthena.Web.HostGuard, HostGuard.policy(settings))
+  end
+
+  @doc """
   The `ExAthena.Web.Endpoint` config for the resolved settings.
 
-  `check_origin: :conn` makes the websocket origin check require an exact
-  scheme/host/port match against the connection — correct for a localhost
-  UI on a configurable port, and still enforced on LAN binds.
+  The websocket's origin check is `ExAthena.Web.HostGuard.origin_allowed?/1`:
+  an origin must be `http` on this server's port and on a host the policy
+  allows. Comparing the origin with the request's own `Host` (`:conn`) let a
+  page on a rebound name through, since that page sets both.
   """
   def endpoint_config(settings) do
     [
       adapter: Bandit.PhoenixAdapter,
       http: [ip: settings.ip, port: settings.port],
       url: [host: url_host(settings), port: settings.port],
-      check_origin: :conn,
+      check_origin: {HostGuard, :origin_allowed?, []},
       server: true,
       live_view: [signing_salt: "ex_athena_lv_salt_1"],
       secret_key_base: stable_key_base(),

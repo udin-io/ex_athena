@@ -22,7 +22,7 @@ defmodule ExAthena.Web.Auth do
       plug renders the 403.
 
   Tokens are compared with `Plug.Crypto.secure_compare/2`, and the session
-  stores the token itself, so restarting the server with a fresh secret
+  stores a digest of the token, so restarting the server with a fresh secret
   invalidates previously authorized browsers.
   """
 
@@ -52,15 +52,15 @@ defmodule ExAthena.Web.Auth do
         conn = fetch_query_params(conn)
 
         cond do
-          valid?(get_session(conn, @session_key), token) ->
+          valid?(get_session(conn, @session_key), digest(token)) ->
             conn
 
           valid?(conn.query_params[@token_param], token) ->
             # Stamp the session and strip the token from the URL so it
             # doesn't linger in history / referrers.
             conn
-            |> put_session(@session_key, token)
-            |> put_resp_header("location", conn.request_path)
+            |> put_session(@session_key, digest(token))
+            |> put_resp_header("location", local_path(conn.request_path))
             |> send_resp(302, "")
             |> halt()
 
@@ -83,13 +83,27 @@ defmodule ExAthena.Web.Auth do
         {:cont, socket}
 
       token ->
-        if valid?(session[@session_key], token) do
+        if valid?(session[@session_key], digest(token)) do
           {:cont, socket}
         else
           {:halt, Phoenix.LiveView.redirect(socket, to: "/")}
         end
     end
   end
+
+  # A browser reads `//host` and `/\host` as another site's address, so the
+  # redirect collapses leading slashes: `//c/x` stays on this server as `/c/x`.
+  defp local_path(path), do: Regex.replace(~r{^[/\\]+}, path, "/")
+
+  # The session keeps a digest of the token, never the token: LiveView logs
+  # the whole session on each mount, and the cookie is signed, not encrypted.
+  defp digest(token) do
+    :crypto.hash(:sha256, token) |> Base.url_encode64(padding: false)
+  end
+
+  # An empty candidate never matches, even an empty token: `?token=` would
+  # otherwise open the UI to anyone.
+  defp valid?("", _token), do: false
 
   defp valid?(candidate, token) when is_binary(candidate) do
     Plug.Crypto.secure_compare(candidate, token)

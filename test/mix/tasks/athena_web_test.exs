@@ -81,6 +81,13 @@ defmodule Mix.Tasks.Athena.WebTest do
       assert settings.token == "from-env"
     end
 
+    test "an empty --token counts as none, so --lan still gets a generated one" do
+      lan = Web.settings!(["--lan", "--token", ""], %{})
+      assert is_binary(lan.token) and byte_size(lan.token) >= 22
+
+      assert Web.settings!(["--token", ""], %{}).token == nil
+    end
+
     test "--token beats the env var" do
       settings = Web.settings!(["--token", "flag"], %{"ATHENA_WEB_TOKEN" => "env"})
 
@@ -179,7 +186,7 @@ defmodule Mix.Tasks.Athena.WebTest do
 
       assert config[:http][:ip] == {127, 0, 0, 1}
       assert config[:http][:port] == 4000
-      assert config[:check_origin] == :conn
+      assert config[:check_origin] == {ExAthena.Web.HostGuard, :origin_allowed?, []}
       assert config[:server] == true
     end
 
@@ -188,7 +195,7 @@ defmodule Mix.Tasks.Athena.WebTest do
 
       assert config[:http][:ip] == {0, 0, 0, 0}
       assert config[:http][:port] == 8080
-      assert config[:check_origin] == :conn
+      assert config[:check_origin] == {ExAthena.Web.HostGuard, :origin_allowed?, []}
     end
   end
 end

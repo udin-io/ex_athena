@@ -8,7 +8,9 @@ defmodule ExAthena.Web.Router do
     plug :fetch_live_flash
     plug :put_root_layout, html: {ExAthena.Web.Layouts, :root}
     plug :protect_from_forgery
-    plug :put_secure_browser_headers
+    # A frame on another site's page gets no UI (issue #302); the file
+    # preview sets its own sandbox policy over this one.
+    plug :put_secure_browser_headers, %{"content-security-policy" => "frame-ancestors 'self'"}
     # Shared-secret gate (no-op on the default loopback bind). The plug only
     # covers HTTP; the on_mount hook below is the real gate for the websocket.
     plug ExAthena.Web.Auth
@@ -31,7 +33,7 @@ defmodule ExAthena.Web.Router do
     # Both routes mount the same LiveView. `/c/:session_id` carries the stable
     # session id in the URL so a websocket reconnect re-mounts with the same id
     # and can re-attach to an in-flight run (see ChatLive.mount + RunServer).
-    live_session :chat, on_mount: ExAthena.Web.Auth do
+    live_session :chat, on_mount: [ExAthena.Web.HostGuard, ExAthena.Web.Auth] do
       live "/", ChatLive
       live "/c/:session_id", ChatLive
     end

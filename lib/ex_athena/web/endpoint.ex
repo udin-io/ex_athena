@@ -8,7 +8,14 @@ defmodule ExAthena.Web.Endpoint do
     same_site: "Lax"
   ]
 
-  socket "/live", Phoenix.LiveView.Socket, websocket: [connect_info: [session: @session_options]]
+  # `:uri` lets ExAthena.Web.HostGuard check the socket's host on mount; the
+  # endpoint's check_origin refuses a socket another site's page opens.
+  socket "/live", Phoenix.LiveView.Socket,
+    websocket: [connect_info: [:uri, session: @session_options]]
+
+  # First, so no asset, page or file answers a name this server was not
+  # started on (issue #302). Sockets dispatch before every plug.
+  plug ExAthena.Web.HostGuard
 
   # Serve pre-built ESM files from each package's priv/static so we
   # can use an importmap — no npm or esbuild step required.

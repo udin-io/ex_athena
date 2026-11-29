@@ -44,8 +44,17 @@ By default the server binds `127.0.0.1` — only this machine can reach it. The
 UI runs an agent with shell and file-write tools in a directory chosen from
 the browser, so treat access to it as shell access. With `--lan` the startup
 banner prints a tokened URL (`http://…/?token=…`); open it once per browser —
-the token is then stored in the session cookie, and every page load and
+the session cookie then carries a digest of the token, and every page load and
 websocket mount without it is rejected.
+
+Other websites open in the same browser cannot reach the UI, token or not. The
+server answers only the addresses it was started on: `localhost`, `127.0.0.1`,
+`[::1]` and the `--host` address, or each address the machine holds under
+`--lan`. Any other name gets a 403, because a page can point its own name at
+your machine. Under `--lan`, open the UI by the machine's IP address, not a
+name such as `mymac.local`. The websocket opens only from a page on one of
+those addresses and on the server's port. Another site's page can link to the
+UI, but it cannot load it in a frame, a script tag or a fetch.
 
 The file routes behind the Files tab (`/files/download`, `/files/preview`) sit
 in the same pipeline, so the same token gates them. They serve only the folder
