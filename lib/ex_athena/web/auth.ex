@@ -101,6 +101,10 @@ defmodule ExAthena.Web.Auth do
     :crypto.hash(:sha256, token) |> Base.url_encode64(padding: false)
   end
 
+  # An empty candidate never matches, even an empty token: `?token=` would
+  # otherwise open the UI to anyone.
+  defp valid?("", _token), do: false
+
   defp valid?(candidate, token) when is_binary(candidate) do
     Plug.Crypto.secure_compare(candidate, token)
   end

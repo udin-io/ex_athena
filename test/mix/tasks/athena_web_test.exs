@@ -81,6 +81,13 @@ defmodule Mix.Tasks.Athena.WebTest do
       assert settings.token == "from-env"
     end
 
+    test "an empty --token counts as none, so --lan still gets a generated one" do
+      lan = Web.settings!(["--lan", "--token", ""], %{})
+      assert is_binary(lan.token) and byte_size(lan.token) >= 22
+
+      assert Web.settings!(["--token", ""], %{}).token == nil
+    end
+
     test "--token beats the env var" do
       settings = Web.settings!(["--token", "flag"], %{"ATHENA_WEB_TOKEN" => "env"})
 

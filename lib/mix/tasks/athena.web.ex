@@ -103,7 +103,10 @@ defmodule Mix.Tasks.Athena.Web do
       end
 
     ip = parse_ip!(host)
-    token = parsed[:token] || blank_to_nil(env["ATHENA_WEB_TOKEN"]) || default_token(ip)
+
+    token =
+      blank_to_nil(parsed[:token]) || blank_to_nil(env["ATHENA_WEB_TOKEN"]) ||
+        default_token(ip)
 
     %{
       ip: ip,

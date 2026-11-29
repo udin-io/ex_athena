@@ -164,6 +164,21 @@ defmodule ExAthena.Web.AuthTest do
       assert {:redirect, %{to: "/"}} = socket.redirected
     end
 
+    test "an empty required token opens nothing" do
+      require_token("")
+
+      conn = conn(:get, "/?token=") |> init_test_session(%{}) |> call()
+      assert conn.status == 403
+
+      assert {:halt, _socket} =
+               Auth.on_mount(
+                 :default,
+                 %{},
+                 %{"athena_web_token" => ""},
+                 %Phoenix.LiveView.Socket{}
+               )
+    end
+
     test "a session from before the digest, holding the token itself, is asked for the link again" do
       require_token("s3cret")
 
