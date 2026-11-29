@@ -60,7 +60,7 @@ defmodule ExAthena.Web.Auth do
             # doesn't linger in history / referrers.
             conn
             |> put_session(@session_key, token)
-            |> put_resp_header("location", conn.request_path)
+            |> put_resp_header("location", local_path(conn.request_path))
             |> send_resp(302, "")
             |> halt()
 
@@ -90,6 +90,10 @@ defmodule ExAthena.Web.Auth do
         end
     end
   end
+
+  # A browser reads `//host` and `/\host` as another site's address, so the
+  # redirect collapses leading slashes: `//c/x` stays on this server as `/c/x`.
+  defp local_path(path), do: Regex.replace(~r{^[/\\]+}, path, "/")
 
   defp valid?(candidate, token) when is_binary(candidate) do
     Plug.Crypto.secure_compare(candidate, token)

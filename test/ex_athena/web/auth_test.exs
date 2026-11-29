@@ -86,6 +86,26 @@ defmodule ExAthena.Web.AuthTest do
       assert get_resp_header(conn, "location") == ["/c/abc123"]
     end
 
+    test "the redirect stays on this server whatever path the link names" do
+      # A browser reads `//host` and `/\host` in a Location as another site.
+      for {path, expected} <- [
+            {"//evil.example/c/x", "/evil.example/c/x"},
+            {"///evil.example", "/evil.example"},
+            {"/\\evil.example", "/evil.example"}
+          ] do
+        # Plug.Test reads `//host` as a host, so the raw path goes in by hand,
+        # as the server hands it over.
+        conn =
+          conn(:get, "/?token=s3cret")
+          |> Map.put(:request_path, path)
+          |> init_test_session(%{})
+          |> call()
+
+        assert conn.status == 302
+        assert get_resp_header(conn, "location") == [expected], "for #{path}"
+      end
+    end
+
     test "accepts an already-authorized session without a query token" do
       conn =
         conn(:get, "/")
