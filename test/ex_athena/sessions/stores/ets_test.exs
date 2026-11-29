@@ -317,6 +317,31 @@ defmodule ExAthena.Sessions.Stores.ETSTest do
       assert {:ok, []} = ETS.list_snapshots(sid)
     end
 
+    test "a malformed line is dropped without logging what it held", %{root: root} do
+      File.write!(
+        Path.join(root, "bad.jsonl"),
+        ~s({"event": "user_message", "text": "hunter2-ZEBRA}\n)
+      )
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn -> ETS.migrate_jsonl(root: root) end)
+
+      assert log =~ "dropping malformed line"
+      refute log =~ "hunter2"
+    end
+
+    test "a line with an unknown key is dropped without logging what it held", %{root: root} do
+      File.write!(
+        Path.join(root, "odd.jsonl"),
+        ~s({"event": "user_message", "zz_no_such_key_366": "hunter2-ZEBRA"}\n)
+      )
+
+      log = ExUnit.CaptureLog.capture_log(fn -> ETS.migrate_jsonl(root: root) end)
+
+      assert log =~ "dropping line"
+      refute log =~ "hunter2"
+    end
+
     test "idempotent: overwrite: true re-run produces same counts", %{root: root} do
       sid = "idem-test"
       :ok = Jsonl.append(sid, Store.new_event(:session_start, %{ts: now()}))

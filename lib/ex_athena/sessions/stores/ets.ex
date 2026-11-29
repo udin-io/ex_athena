@@ -386,6 +386,10 @@ defmodule ExAthena.Sessions.Stores.ETS do
     end
   end
 
+  # A decode error holds the line it could not read, so log its type only.
+  defp reason_kind(%{__struct__: mod}), do: inspect(mod)
+  defp reason_kind(other), do: inspect(other)
+
   defp decode_jsonl_line(line, path) do
     case Jason.decode(line, keys: :atoms!) do
       {:ok, %{event: event_name} = map} when is_binary(event_name) ->
@@ -396,16 +400,14 @@ defmodule ExAthena.Sessions.Stores.ETS do
 
       {:error, reason} ->
         Logger.warning(
-          "[ETS.migrate_jsonl] dropping malformed line in #{path}: #{inspect(reason)} — #{String.slice(line, 0, 120)}"
+          "[ETS.migrate_jsonl] dropping malformed line in #{path}: #{reason_kind(reason)}"
         )
 
         nil
     end
   rescue
     e ->
-      Logger.warning(
-        "[ETS.migrate_jsonl] dropping line in #{path}: #{Exception.message(e)} — #{String.slice(line, 0, 120)}"
-      )
+      Logger.warning("[ETS.migrate_jsonl] dropping line in #{path}: #{inspect(e.__struct__)}")
 
       nil
   end
