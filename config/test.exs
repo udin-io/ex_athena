@@ -72,3 +72,7 @@ config :ex_athena, ExAthena.Web.Endpoint,
   pubsub_server: ExAthena.PubSub,
   render_errors: [formats: [html: ExAthena.Web.ErrorHTML], layout: false],
   server: false
+
+# Phoenix.ConnTest sends `Host: www.example.com`; ExAthena.Web.HostGuard
+# refuses any name it is not told about, so the route-level tests name it here.
+config :ex_athena, ExAthena.Web.HostGuard, names: ["localhost", "www.example.com"]

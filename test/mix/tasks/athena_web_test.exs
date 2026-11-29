@@ -179,7 +179,7 @@ defmodule Mix.Tasks.Athena.WebTest do
 
       assert config[:http][:ip] == {127, 0, 0, 1}
       assert config[:http][:port] == 4000
-      assert config[:check_origin] == :conn
+      assert config[:check_origin] == {ExAthena.Web.HostGuard, :origin_allowed?, []}
       assert config[:server] == true
     end
 
@@ -188,7 +188,7 @@ defmodule Mix.Tasks.Athena.WebTest do
 
       assert config[:http][:ip] == {0, 0, 0, 0}
       assert config[:http][:port] == 8080
-      assert config[:check_origin] == :conn
+      assert config[:check_origin] == {ExAthena.Web.HostGuard, :origin_allowed?, []}
     end
   end
 end
