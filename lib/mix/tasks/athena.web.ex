@@ -55,8 +55,7 @@ defmodule Mix.Tasks.Athena.Web do
       Mix.shell().info("Logging to #{path}")
     end
 
-    Application.put_env(:ex_athena, ExAthena.Web.Endpoint, endpoint_config(settings))
-    Application.put_env(:ex_athena, ExAthena.Web.Auth, token: settings.token)
+    configure(settings)
 
     children = [
       {Phoenix.PubSub, name: ExAthena.PubSub},
@@ -108,6 +107,16 @@ defmodule Mix.Tasks.Athena.Web do
       token: token,
       log: parsed[:log] || false
     }
+  end
+
+  @doc """
+  Puts the resolved settings in the application env the endpoint and its
+  gates read at start, as `run/1` does before the endpoint starts.
+  """
+  @spec configure(map()) :: :ok
+  def configure(settings) do
+    Application.put_env(:ex_athena, ExAthena.Web.Endpoint, endpoint_config(settings))
+    Application.put_env(:ex_athena, ExAthena.Web.Auth, token: settings.token)
   end
 
   @doc """
