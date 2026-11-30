@@ -16,8 +16,9 @@ defmodule ExAthena.Web.CrashLog do
 
   An exception's own message is dropped with the rest, so a crash reads
   `RuntimeError` and where it happened. The filter covers `gen_server`,
-  `gen_statem` and `Task` reports and a plain process's crash line, and drops
-  SASL reports. A filter that raises is removed by the
+  `gen_statem` and `Task` reports, a server's unexpected-message report and a
+  plain process's crash line, and drops SASL reports. Any other report passes
+  unchanged. A filter that raises is removed by the
   logger, so every step here returns a value for any input.
   """
 
@@ -93,6 +94,16 @@ defmodule ExAthena.Web.CrashLog do
        )
        when is_map(inner) do
     %{event | msg: {:report, %{report | report: rewrite(inner)}}}
+  end
+
+  # A server with no `handle_info/2` clause for a message logs the message.
+  defp rewrite_event(
+         %{msg: {:report, %{label: {GenServer, :no_handle_info}, report: inner} = report}} =
+           event,
+         _extra
+       )
+       when is_map(inner) do
+    %{event | msg: {:report, %{report | report: %{inner | message: :redacted}}}}
   end
 
   # A plain process that crashes is reported by the emulator as a format

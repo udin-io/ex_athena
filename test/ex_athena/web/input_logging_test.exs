@@ -277,6 +277,20 @@ defmodule ExAthena.Web.InputLoggingTest do
       refute_secret(log)
     end
 
+    test "a message a server does not expect is not printed" do
+      {:ok, pid} = GenServer.start_link(Crasher, %{})
+
+      log =
+        crash_log(fn ->
+          send(pid, {:output, "stray-#{@secret}"})
+          # The server handles the stray message before this request.
+          _ = :sys.get_state(pid)
+        end)
+
+      assert log =~ "unexpected message"
+      refute_secret(log)
+    end
+
     test "a plain process that crashes does not print its reason" do
       log =
         crash_log(fn ->
