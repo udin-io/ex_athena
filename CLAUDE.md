@@ -173,3 +173,15 @@ edits it: the key moves to the `x-goog-api-key` header, a JSON Schema goes into
 hooks in next to req_llm's `llm_encode_body` and `llm_decode_response` steps.
 When you bump req_llm, run `test/ex_athena/providers/req_llm_gemini_test.exs`
 and re-read the module's comment: drop each workaround req_llm has fixed.
+
+## The web crash filter rewrites only the reports it names
+
+`ExAthena.Web.CrashLog` keeps typed text out of the web UI's logs by rewriting
+crash reports it knows by label: server, state machine and task crashes, a
+server's unexpected-message report and a plain process's crash line. Any other
+report passes unchanged (issue 366). The first review found Elixir's
+unexpected-message report printing a stray message in full, after the PR had
+already claimed the filter covered every crash. When a new process kind starts
+under the web UI, or Elixir or OTP adds a report, add its label to the filter
+with a test in `test/ex_athena/web/input_logging_test.exs` that sends a secret
+through it and refutes it in the captured log.
