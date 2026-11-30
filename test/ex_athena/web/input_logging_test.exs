@@ -205,12 +205,49 @@ defmodule ExAthena.Web.InputLoggingTest do
       capture_log([level: :debug], fun)
     end
 
+    # A crashing process logs its own report before it exits, so once it is
+    # down the report has reached every handler (or a filter dropped it).
+    defp await_down(pid) do
+      ref = Process.monitor(pid)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}, 2_000
+    end
+
+    defmodule EmulatorHandler do
+      def log(%{meta: %{error_logger: %{emulator: true}} = meta}, %{config: %{test: test}}),
+        do: send(test, {:emulator_report, self(), Map.get(meta, :pid)})
+
+      def log(_event, _config), do: :ok
+    end
+
+    # The emulator hands a plain process's crash to the logger's proxy
+    # process, which logs it later. Wait for this process's report (another
+    # test's crash can come first), then for the proxy to finish with it, so
+    # every handler has written it. `fun` returns the pid that crashes.
+    defp await_emulator_report(fun) do
+      :ok =
+        :logger.add_handler(:ex_athena_emulator_probe, EmulatorHandler, %{
+          level: :all,
+          config: %{test: self()}
+        })
+
+      try do
+        pid = fun.()
+        assert_receive {:emulator_report, proxy, ^pid}, 2_000
+        _ = :sys.get_state(proxy)
+      after
+        :logger.remove_handler(:ex_athena_emulator_probe)
+      end
+    end
+
     test "a Task that cannot match its argument does not print it" do
       log =
         crash_log(fn ->
           {:ok, sup} = Task.Supervisor.start_link()
-          Task.Supervisor.start_child(sup, fn -> Strict.only("task-#{@secret}") end)
-          Process.sleep(300)
+
+          {:ok, task} =
+            Task.Supervisor.start_child(sup, fn -> Strict.only("task-#{@secret}") end)
+
+          await_down(task)
         end)
 
       assert log =~ "FunctionClauseError"
@@ -238,11 +275,12 @@ defmodule ExAthena.Web.InputLoggingTest do
           {:ok, caller} =
             Task.Supervisor.start_link()
 
-          Task.Supervisor.async_nolink(caller, fn ->
-            GenServer.call(pid, {:push_message, "call-#{@secret}"}, 100)
-          end)
+          task =
+            Task.Supervisor.async_nolink(caller, fn ->
+              GenServer.call(pid, {:push_message, "call-#{@secret}"}, 100)
+            end)
 
-          Process.sleep(500)
+          assert_receive {:DOWN, ref, :process, _, _} when ref == task.ref, 2_000
         end)
 
       assert log =~ "terminating"
@@ -294,8 +332,7 @@ defmodule ExAthena.Web.InputLoggingTest do
     test "a plain process that crashes does not print its reason" do
       log =
         crash_log(fn ->
-          spawn(fn -> raise "plain-#{@secret}" end)
-          Process.sleep(300)
+          await_emulator_report(fn -> spawn(fn -> raise "plain-#{@secret}" end) end)
         end)
 
       assert log =~ "Error in a process"
@@ -326,8 +363,8 @@ defmodule ExAthena.Web.InputLoggingTest do
       log =
         crash_log(fn ->
           {:ok, sup} = Task.Supervisor.start_link()
-          Task.Supervisor.start_child(sup, Strict, :only, ["task-#{@secret}"])
-          Process.sleep(300)
+          {:ok, task} = Task.Supervisor.start_child(sup, Strict, :only, ["task-#{@secret}"])
+          await_down(task)
         end)
 
       assert log =~ "terminating"
@@ -381,13 +418,16 @@ defmodule ExAthena.Web.InputLoggingTest do
       ref = Process.monitor(pid)
       GenServer.cast(pid, {:input, "keys-#{@secret}"})
       assert_receive {:DOWN, ^ref, :process, ^pid, _}, 2_000
-      :proc_lib.spawn(fn -> raise "sasl-#{@secret}" end)
+      # The supervisor logs its child report once it handles the exit.
+      _ = :sys.get_state(sup)
+      # proc_lib logs its crash report in the crashing process, before it exits.
+      await_down(:proc_lib.spawn(fn -> raise "sasl-#{@secret}" end))
 
-      # Older code still reports through `:error_logger`, tagged by type.
+      # Older code still reports through `:error_logger`, tagged by type. Each
+      # call logs in this process, so its event has run every filter on return.
       :error_logger.error_report(:supervisor_report, [{:args, "legacy-#{@secret}"}])
       :error_logger.error_report(:crash_report, [{:args, "legacy-#{@secret}"}])
       :error_logger.info_report(:progress, [{:args, "legacy-#{@secret}"}])
-      Process.sleep(300)
 
       events = for {:probe_event, event} <- drain(), do: event
       assert Enum.any?(events, &match?(%{meta: %{domain: [:otp | _]}}, &1))
