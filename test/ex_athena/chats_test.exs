@@ -738,8 +738,13 @@ defmodule ExAthena.ChatsTest do
 
     test "a lock left by a program that is gone is taken over", %{root: root, cwd: cwd} do
       chat = new_chat(cwd)
-      port = Port.open({:spawn, "true"}, [:exit_status])
+      # The child waits for a line, so its pid is read before it exits; a
+      # child that exits at once can close the port before Port.info runs.
+      port =
+        Port.open({:spawn_executable, "/bin/sh"}, [:exit_status, args: ["-c", "read _"]])
+
       {:os_pid, dead} = Port.info(port, :os_pid)
+      Port.command(port, "\n")
       receive do: ({^port, {:exit_status, _}} -> :ok)
       File.write!(Path.join(root, "#{chat.id}.lock"), "#{dead} sometoken")
 
