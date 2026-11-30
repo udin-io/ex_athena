@@ -189,7 +189,11 @@ defmodule ExAthena.Providers.ReqLLM do
   # `log_bodies: false` (per call, or in the provider's config) keeps message
   # text, replies and provider error bodies out of the log. Counts, kinds and
   # statuses still log.
-  defp log_bodies?(opts), do: Keyword.get(opts, :log_bodies, true) != false
+  # `config :ex_athena, log_bodies: false` sets it for every call; `mix
+  # athena.web` does, since the chat's own messages are typed text.
+  defp log_bodies?(opts),
+    do:
+      Keyword.get(opts, :log_bodies, Application.get_env(:ex_athena, :log_bodies, true)) != false
 
   # ── Embeddings ────────────────────────────────────────────────────
   #
@@ -968,7 +972,7 @@ defmodule ExAthena.Providers.ReqLLM do
   @stream_bytes_per_token 8
 
   def consume_stream(%ReqLLM.StreamResponse{stream: stream}, callback, request, opts \\ []) do
-    log_bodies? = Keyword.get(opts, :log_bodies, true)
+    log_bodies? = log_bodies?(opts)
 
     max_stream_bytes =
       (request.max_tokens ||

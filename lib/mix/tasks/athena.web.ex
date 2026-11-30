@@ -37,7 +37,8 @@ defmodule Mix.Tasks.Athena.Web do
       (default: no token), auto-generated on non-loopback binds. The
       `ATHENA_WEB_TOKEN` env var is used when the flag is absent.
     * `--log` — also write log output to `log/phoenix_output.log` (in addition
-      to the terminal).
+      to the terminal). Typed text never reaches the log: each event shows
+      with its values as `[FILTERED]`.
   """
 
   use Mix.Task
@@ -126,6 +127,18 @@ defmodule Mix.Tasks.Athena.Web do
     Application.put_env(:ex_athena, ExAthena.Web.Endpoint, endpoint_config(settings))
     Application.put_env(:ex_athena, ExAthena.Web.Auth, token: settings.token)
     Application.put_env(:ex_athena, ExAthena.Web.HostGuard, HostGuard.policy(settings))
+
+    # LiveView logs every event's parameters at debug level, and `--log` writes
+    # that level to a file. Every event here can carry what the person typed
+    # (terminal keystrokes, chat text, a pasted key), so no value is logged:
+    # `{:keep, []}` prints each name with `[FILTERED]` and nothing else.
+    Application.put_env(:phoenix, :filter_parameters, {:keep, []})
+
+    # The model provider logs each chat message at debug level too.
+    Application.put_env(:ex_athena, :log_bodies, false)
+
+    # A crashed process's report names its last message and state.
+    ExAthena.Web.CrashLog.install()
   end
 
   @doc """

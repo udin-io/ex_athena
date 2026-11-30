@@ -16,7 +16,9 @@ defmodule ExAthena.Terminal.Server do
   its own, which is why the pty is opened with `pty_echo` — see `init/1`.
   """
 
-  use GenServer
+  # Temporary: a terminal ends with its owner, so a restart would start a
+  # shell nobody can reach, which stops at once and restarts again.
+  use GenServer, restart: :temporary
 
   @registry ExAthena.Terminal.Registry
   @supervisor ExAthena.Terminal.Supervisor

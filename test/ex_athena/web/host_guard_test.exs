@@ -36,7 +36,22 @@ defmodule ExAthena.Web.HostGuardTest do
   setup context do
     saved = for key <- @envs, do: {key, Application.fetch_env(:ex_athena, key)}
 
+    # `Web.configure/1` also sets what keeps typed text out of the logs.
+    saved_log = [
+      {:ex_athena, :log_bodies, Application.fetch_env(:ex_athena, :log_bodies)},
+      {:phoenix, :filter_parameters, Application.fetch_env(:phoenix, :filter_parameters)}
+    ]
+
     on_exit(fn ->
+      ExAthena.Web.CrashLog.uninstall()
+
+      for {app, key, value} <- saved_log do
+        case value do
+          {:ok, v} -> Application.put_env(app, key, v)
+          :error -> Application.delete_env(app, key)
+        end
+      end
+
       for {key, value} <- saved do
         case value do
           {:ok, v} -> Application.put_env(:ex_athena, key, v)

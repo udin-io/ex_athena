@@ -928,7 +928,8 @@ defmodule ExAthena.Web.Settings do
     :ok
   rescue
     e ->
-      Logger.warning("could not persist settings: #{Exception.message(e)}")
+      # An encode error's message quotes the value it could not encode.
+      Logger.warning("could not persist settings: #{inspect(e.__struct__)}")
       :ok
   end
 

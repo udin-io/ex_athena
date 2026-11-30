@@ -120,6 +120,26 @@ defmodule ExAthena.Terminal.ServerTest do
     assert_receive {:DOWN, ^ref, :process, ^pid, _}, 5_000
   end
 
+  # A restarted terminal had no owner, stopped at once and restarted again,
+  # until the terminal supervisor gave up and took every open terminal with it.
+  test "a supervised terminal stays down once its owner leaves", %{dir: dir} do
+    supervisor = Process.whereis(ExAthena.Terminal.Supervisor)
+    id = "t-#{System.unique_integer([:positive])}"
+    owner = spawn(fn -> receive do: (:stop -> :ok) end)
+    before = DynamicSupervisor.count_children(supervisor).active
+
+    {:ok, pid} = Server.start_for(id: id, owner: owner, cwd: dir, shell_cmd: @clean_shell)
+    ref = Process.monitor(pid)
+    send(owner, :stop)
+    assert_receive {:DOWN, ^ref, :process, ^pid, _}, 5_000
+
+    # The supervisor handles the exit before this request. It drops a
+    # temporary child there, and starts a permanent one again.
+    _ = :sys.get_state(supervisor)
+    assert DynamicSupervisor.count_children(supervisor).active == before
+    assert Process.whereis(ExAthena.Terminal.Supervisor) == supervisor
+  end
+
   # Drain term_output until `needle` appears (or timeout). Assertions must
   # accumulate rather than read one chunk: with the pty echoing, a command's
   # first chunk is usually the keystrokes, and its result arrives in a later

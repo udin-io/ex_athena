@@ -38,7 +38,7 @@ mix athena.web --lan            # expose on the network (token-gated)
 | `--lan` | Bind `0.0.0.0` instead of loopback so other devices can connect. Access requires a shared-secret token (auto-generated unless supplied). |
 | `--host HOST` | Bind an explicit IP address. Non-loopback hosts are token-gated like `--lan`. |
 | `--token TOKEN` | The shared secret gating access. Defaults: none on loopback, auto-generated on `--lan`/`--host`. The `ATHENA_WEB_TOKEN` env var works too. |
-| `--log` | Also write log output to `log/phoenix_output.log`. |
+| `--log` | Also write log output to `log/phoenix_output.log`. The log shows that an event arrived, never what you typed: terminal keystrokes, chat text and settings values appear as `[FILTERED]`. |
 
 By default the server binds `127.0.0.1` — only this machine can reach it. The
 UI runs an agent with shell and file-write tools in a directory chosen from
