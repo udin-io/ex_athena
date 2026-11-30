@@ -75,6 +75,19 @@ defmodule ExAthena.Web.SettingsTest do
   end
 
   describe "save/1" do
+    # #366: the encoder's error quotes the value it could not write.
+    test "a save that cannot be written logs the error type, not the values" do
+      Application.put_env(:ex_athena, :chat, audit_request_chars: {"hunter2-ZEBRA-4711"})
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          Settings.save(%{"agents.result_chars" => "32000"})
+        end)
+
+      assert log =~ "could not persist settings"
+      refute log =~ "ZEBRA"
+    end
+
     test "applies immediately — Tuning sees the new value without a restart" do
       assert {:ok, _} = Settings.save(%{"chat.audit_request_chars" => "2000"})
       assert Tuning.get(:chat, :audit_request_chars, 1_500) == 2000
