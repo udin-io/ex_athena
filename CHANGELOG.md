@@ -168,6 +168,12 @@ minor version. Nobody has published it yet.
 
 ### Fixed
 
+- **`mix athena.chat --log` no longer logs what you type**
+  ([#368](https://github.com/udin-io/ex_athena/issues/368)). The model provider
+  logs each chat message at debug level, and the `--log` file keeps that level.
+  With `--log`, the chat now logs only that a request went out, its size and
+  its status. Without `--log`, nothing changes.
+
 - **The web UI no longer logs what you type**
   ([#366](https://github.com/udin-io/ex_athena/issues/366)). LiveView printed
   every event's values at debug level, so a password typed into the terminal,
