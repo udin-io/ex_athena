@@ -31,7 +31,8 @@ defmodule Mix.Tasks.Athena.Chat do
     * `--path PATH` (`-p`) — working directory for tools that touch the
       filesystem. `~` is expanded. The chat process does NOT `cd` into
       this path; tools just receive it as their `cwd`.
-    * `--log` — also write log output to `log/phoenix_output.log`.
+    * `--log` — also write log output to `log/phoenix_output.log`. The log
+      holds no chat text: it shows that a request went out, its size and status.
     * `--continue` — open the newest saved chat of this folder (or `--path`).
     * `--resume ID` — open the saved chat `ID`. Saved chats live in
       `~/.ex_athena/chats` and are shared with the web UI; `/resume` inside
@@ -46,6 +47,7 @@ defmodule Mix.Tasks.Athena.Chat do
   use Mix.Task
 
   alias ExAthena.Chat.Tui
+  alias ExAthena.Web.CrashLog
 
   @impl Mix.Task
   def run(argv) do
@@ -73,10 +75,7 @@ defmodule Mix.Tasks.Athena.Chat do
       )
     end
 
-    if parsed[:log] do
-      path = ExAthena.LogFile.attach!()
-      Mix.shell().info("Logging to #{path}")
-    end
+    start_log(parsed)
 
     opts =
       []
@@ -96,6 +95,23 @@ defmodule Mix.Tasks.Athena.Chat do
           "Add `{:ex_ratatui, \"~> 0.10\"}` to your deps and re-run."
       )
     end
+  end
+
+  @doc false
+  # `--log` writes debug output to a file you may share. The model provider
+  # logs each chat message at debug level, so `--log` also turns that off:
+  # the file shows that a request went out, its size and status, never the
+  # words typed, and a crash report names neither message nor state (issue 368, as `mix athena.web` does since issue 366).
+  @spec start_log(keyword(), String.t()) :: :ok
+  def start_log(parsed, path \\ ExAthena.LogFile.default_path()) do
+    if parsed[:log] do
+      Application.put_env(:ex_athena, :log_bodies, false)
+      # A crashed process's report names its last message and state.
+      CrashLog.install()
+      Mix.shell().info("Logging to #{ExAthena.LogFile.attach!(path)}")
+    end
+
+    :ok
   end
 
   @doc false
