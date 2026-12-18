@@ -1,38 +1,67 @@
 defmodule ExAthena.Web.Markdown do
   @moduledoc """
-  Renders the small Markdown subset used by the web chat.
+  Renders a chat reply's Markdown to HTML: CommonMark plus GitHub's tables,
+  task lists, strikethrough and bare-URL links, parsed by MDEx (comrak).
 
-  The renderer is safe by construction: it emits only the tags defined in this
-  module and escapes every value that came from the model. Raw HTML is
-  intentionally displayed as text. Links are limited to HTTP(S), `mailto:`,
-  and same-origin relative destinations.
+  The model's text is untrusted, so four layers keep it inert:
+
+    * Raw HTML in the text is escaped and shows as text (`render: [escape: true]`).
+    * Every link and image destination passes `safe_href/1`: only HTTP(S),
+      `mailto:` and same-origin relative paths become links. Images become
+      links too, so a reply cannot make the page fetch a URL on its own.
+    * Text, inline code, links and code blocks are written by this module as
+      escaped `MDEx.Raw` nodes, with the classes the chat's stylesheet uses.
+      Text and inline code also go through `ExAthena.Web.PathLinks`.
+    * ammonia sanitizes the final HTML with an allow-list of tags, classes,
+      attributes and URL schemes (`@sanitize`), behind the three above.
+
+  A reply cut off inside a code fence still renders: CommonMark closes an
+  open fence at the end of the text. MDEx's `auto_close` is left off on
+  purpose, since it would also turn a stray `**` into bold.
   """
 
   alias ExAthena.Web.PathLinks
   alias Phoenix.HTML.Safe
 
-  # Link captures stop at any new link delimiter. Allowing either capture to
-  # scan across another opener makes repeated malformed input such as `[x](`
-  # quadratic in the LiveView process.
-  @inline_pattern ~r/`([^`]+)`|\[([^\[\]]+)\]\(([^()\[\]]+)\)|\*\*\*([^*]+)\*\*\*|\*\*([^*]+)\*\*|\*([^*]+)\*/
-  @fence_pattern ~r/^```(\w*)\s*$/
   @control_characters ~r/[\x00-\x1F\x7F]/
   @attribute_breakers ~r/["']/
   @character_reference ~r/&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]+);/i
   @web_schemes ~w(http https)
 
-  @type render_state :: %{
-          parts: [iodata()],
-          list_kind: nil | :ul | :ol,
-          fence: nil | %{language: String.t(), lines: [String.t()]}
-        }
+  # The sanitizer's HTML parser slows down with the square of the nesting
+  # depth: 50,000 `>` took about 9 s. From this depth down a subtree shows as
+  # plain text; a reply rarely nests past four or five levels.
+  @max_depth 24
+
+  # comrak pads every row to the header's width, so a 100-column header over
+  # 10,000 one-cell rows (30 KB) became 5 MB of HTML. The budget counts cells
+  # across the whole reply, since 100 tables just under a per-table cap did the
+  # same; a table past it shows as plain text, one row per line.
+  @max_table_cells 5_000
+
+  @parse_options [
+    extension: [table: true, strikethrough: true, tasklist: true, autolink: true],
+    render: [escape: true]
+  ]
+
+  @sanitize [
+    rm_tags: ["img"],
+    url_schemes: ["http", "https", "mailto"],
+    add_tag_attributes: %{"a" => ["phx-value-path"]},
+    tag_attribute_values: %{"a" => %{"target" => ["_blank"], "phx-click" => ["files_open"]}},
+    allowed_classes: %{
+      "a" => ["md-link", "path-link", "path-dl"],
+      "code" => ["md-code"],
+      "div" => ["md-fence"],
+      "span" => ["md-fence-lang", "md-task", "md-task--done", "md-task--open"]
+    }
+  ]
 
   @doc """
   Converts Markdown text to HTML-safe iodata.
 
-  Supported syntax matches the chat's previous lightweight renderer: headings
-  through level three, ordered and unordered lists, horizontal rules, fenced
-  and inline code, emphasis, and links.
+  `links: %{root: root, token: token}` turns file paths inside the open folder
+  into links (see `ExAthena.Web.PathLinks`); without it no path is linked.
   """
   @spec render(String.t() | nil, keyword()) :: Phoenix.HTML.safe()
   def render(markdown, opts \\ [])
@@ -40,175 +69,112 @@ defmodule ExAthena.Web.Markdown do
   def render(nil, _opts), do: {:safe, []}
 
   def render(markdown, opts) when is_binary(markdown) do
-    state =
-      markdown
-      |> String.split("\n")
-      |> Enum.reduce(initial_state(opts[:links]), &render_line/2)
-      |> finish()
+    links = opts[:links]
+    document = MDEx.parse_document!(markdown, @parse_options)
+    {nodes, _cells} = Enum.map_reduce(document.nodes, 0, &limit_size(&1, 1, &2))
+    nodes = transform_all(nodes, links)
 
-    {:safe, Enum.reverse(state.parts)}
+    {:safe, MDEx.to_html!(%{document | nodes: nodes}, sanitize: @sanitize)}
   end
 
-  defp initial_state(links), do: %{parts: [], list_kind: nil, fence: nil, links: links}
+  # Replaces what the sanitizer cannot draw in time with plain text, before
+  # any other step reads the tree.
+  # `cells` is the running count of table cells drawn so far in this reply.
+  defp limit_size(%{nodes: [_ | _]} = node, depth, cells) when depth >= @max_depth,
+    do: {raw(escape(plain_text(node))), cells}
 
-  defp render_line(line, %{fence: nil} = state) do
-    case Regex.run(@fence_pattern, line, capture: :all_but_first) do
-      [language] ->
-        state
-        |> close_list()
-        |> Map.put(:fence, %{language: language, lines: []})
-
-      nil ->
-        render_regular_line(line, state)
-    end
+  defp limit_size(%MDEx.Table{num_columns: columns, num_rows: rows} = table, _depth, cells) do
+    if cells + columns * rows > @max_table_cells,
+      do: {raw(render_fence("", table_text(table))), cells},
+      else: {table, cells + columns * rows}
   end
 
-  defp render_line(line, %{fence: fence} = state) do
-    if String.trim(line) == "```" do
-      state
-      |> Map.put(:fence, nil)
-      |> emit(render_fence(fence))
-    else
-      put_in(state, [:fence, :lines], [line | fence.lines])
-    end
+  defp limit_size(%{nodes: nodes} = node, depth, cells) do
+    {nodes, cells} = Enum.map_reduce(nodes, cells, &limit_size(&1, depth + 1, &2))
+    {%{node | nodes: nodes}, cells}
   end
 
-  defp render_regular_line(line, state) do
-    cond do
-      heading = Regex.run(~r/^(\#{1,3}) (.+)$/, line, capture: :all_but_first) ->
-        [marker, text] = heading
-        level = String.length(marker)
+  defp limit_size(node, _depth, cells), do: {node, cells}
 
-        state
-        |> close_list()
-        |> emit([
-          "<h",
-          Integer.to_string(level),
-          " class=\"md-h",
-          Integer.to_string(level),
-          "\">",
-          render_inline(text, state.links),
-          "</h",
-          Integer.to_string(level),
-          ">"
-        ])
+  # Each clause returns a list, so a node can turn into several siblings.
+  defp transform(%MDEx.Text{literal: text}, links), do: [raw(PathLinks.linkify(text, links))]
 
-      item = Regex.run(~r/^[-*] (.+)$/, line, capture: :all_but_first) ->
-        [text] = item
-
-        state
-        |> open_list(:ul)
-        |> emit(["<li>", render_inline(text, state.links), "</li>"])
-
-      item = Regex.run(~r/^\d+\. (.+)$/, line, capture: :all_but_first) ->
-        [text] = item
-
-        state
-        |> open_list(:ol)
-        |> emit(["<li>", render_inline(text, state.links), "</li>"])
-
-      Regex.match?(~r/^---+$/, String.trim(line)) ->
-        state
-        |> close_list()
-        |> emit("<hr class=\"md-hr\">")
-
-      String.trim(line) == "" ->
-        state
-        |> close_list()
-        |> emit("<br>")
-
-      state.list_kind != nil ->
-        emit(state, ["<li>", render_inline(line, state.links), "</li>"])
-
-      true ->
-        emit(state, ["<span>", render_inline(line, state.links), "</span><br>"])
-    end
+  defp transform(%MDEx.Code{literal: code}, links) do
+    [raw([~s(<code class="md-code">), PathLinks.linkify(code, links), "</code>"])]
   end
 
-  defp render_inline(text, links, allow_links \\ true) do
-    case Regex.run(@inline_pattern, text, return: :index) do
-      nil ->
-        PathLinks.linkify(text, links)
-
-      captures ->
-        [
-          {start, length},
-          code_index,
-          label_index,
-          href_index,
-          bold_italic_index,
-          bold_index,
-          italic_index
-        ] = pad_inline_captures(captures)
-
-        prefix = binary_part(text, 0, start)
-        suffix_start = start + length
-        suffix = binary_part(text, suffix_start, byte_size(text) - suffix_start)
-
-        [
-          PathLinks.linkify(prefix, links),
-          render_inline_match(
-            text,
-            code_index,
-            label_index,
-            href_index,
-            bold_italic_index,
-            bold_index,
-            italic_index,
-            links,
-            allow_links
-          ),
-          render_inline(suffix, links, allow_links)
-        ]
-    end
+  defp transform(%MDEx.CodeBlock{info: info, literal: code}, _links) do
+    [raw(render_fence(info, code))]
   end
 
-  defp render_inline_match(
-         text,
-         code_index,
-         label_index,
-         href_index,
-         bold_italic_index,
-         bold_index,
-         italic_index,
-         links,
-         allow_links
-       ) do
-    cond do
-      present?(code_index) ->
-        ["<code class=\"md-code\">", PathLinks.linkify(slice(text, code_index), links), "</code>"]
+  # A link's label never carries path links: an anchor inside an anchor is
+  # invalid HTML, and the label is already a link.
+  defp transform(%MDEx.Link{url: url, nodes: label}, _links), do: link(url, label)
+  defp transform(%MDEx.Image{url: url, nodes: alt}, _links), do: link(url, alt)
 
-      present?(label_index) and allow_links ->
-        render_link(slice(text, label_index), slice(text, href_index))
+  defp transform(%MDEx.TaskItem{checked: checked, nodes: nodes} = item, links) do
+    marker =
+      if checked,
+        do: ~s(<span class="md-task md-task--done" title="Done">&#9745;</span> ),
+        else: ~s(<span class="md-task md-task--open" title="Open">&#9744;</span> )
 
-      present?(label_index) ->
-        render_inline(slice(text, label_index), links, false)
-
-      present?(bold_italic_index) ->
-        ["<strong><em>", escape(slice(text, bold_italic_index)), "</em></strong>"]
-
-      present?(bold_index) ->
-        ["<strong>", escape(slice(text, bold_index)), "</strong>"]
-
-      present?(italic_index) ->
-        ["<em>", escape(slice(text, italic_index)), "</em>"]
-    end
+    [%{item | nodes: prepend_inline(transform_all(nodes, links), raw(marker))}]
   end
 
-  defp render_link(label, href) do
-    case safe_href(href) do
-      {:ok, safe_href} ->
-        [
-          "<a class=\"md-link\" href=\"",
-          escape(safe_href),
-          "\" target=\"_blank\" rel=\"noopener noreferrer\">",
-          render_inline(label, nil, false),
-          "</a>"
-        ]
+  defp transform(%{nodes: nodes} = node, links),
+    do: [%{node | nodes: transform_all(nodes, links)}]
+
+  defp transform(node, _links), do: [node]
+
+  defp transform_all(nodes, links), do: Enum.flat_map(nodes, &transform(&1, links))
+
+  # A task item holds a paragraph; the marker belongs inside it, before the
+  # text, so it sits on the item's first line.
+  defp prepend_inline([%MDEx.Paragraph{nodes: inline} = paragraph | rest], marker),
+    do: [%{paragraph | nodes: [marker | inline]} | rest]
+
+  defp prepend_inline(nodes, marker), do: [marker | nodes]
+
+  # A link or image inside a label shows as its own label or alt text: a
+  # second anchor inside the first would split the link in two.
+  defp link(url, label) do
+    label = label |> Enum.flat_map(&unwrap_anchors/1) |> transform_all(nil)
+
+    case safe_href(url) do
+      {:ok, href} ->
+        open = [~s(<a class="md-link" href="), escape(href), ~s(" target="_blank">)]
+        [raw(open) | label] ++ [raw("</a>")]
 
       :error ->
-        render_inline(label, nil, false)
+        label
     end
+  end
+
+  defp unwrap_anchors(%anchor{nodes: label}) when anchor in [MDEx.Image, MDEx.Link],
+    do: Enum.flat_map(label, &unwrap_anchors/1)
+
+  defp unwrap_anchors(%{nodes: nodes} = node),
+    do: [%{node | nodes: Enum.flat_map(nodes, &unwrap_anchors/1)}]
+
+  defp unwrap_anchors(node), do: [node]
+
+  defp plain_text(%{literal: literal}) when is_binary(literal), do: literal
+  defp plain_text(%MDEx.SoftBreak{}), do: "\n"
+  defp plain_text(%MDEx.LineBreak{}), do: "\n"
+  defp plain_text(%{nodes: nodes}), do: Enum.map_join(nodes, &plain_text/1)
+  defp plain_text(_node), do: ""
+
+  # Trailing empty cells are the padding comrak added; leaving them out keeps
+  # the text as small as the reply was.
+  defp table_text(%MDEx.Table{nodes: rows}) do
+    Enum.map_join(rows, "\n", fn %{nodes: cells} ->
+      cells
+      |> Enum.map(&plain_text/1)
+      |> Enum.reverse()
+      |> Enum.drop_while(&(&1 == ""))
+      |> Enum.reverse()
+      |> Enum.join(" | ")
+    end)
   end
 
   defp safe_href(href) do
@@ -242,64 +208,26 @@ defmodule ExAthena.Web.Markdown do
 
   defp valid_destination?(_uri, _href), do: false
 
-  defp render_fence(%{language: language, lines: lines}) do
+  defp render_fence(info, code) do
+    language = info |> String.split(~r/\s+/, parts: 2) |> hd()
+
     label =
       if language == "" do
         []
       else
-        ["<span class=\"md-fence-lang\">", escape(language), "</span>"]
+        [~s(<span class="md-fence-lang">), escape(language), "</span>"]
       end
 
-    code =
-      lines
-      |> Enum.reverse()
-      |> Enum.join("\n")
-      |> String.trim()
-
     [
-      "<div class=\"md-fence\">",
+      ~s(<div class="md-fence">),
       label,
       "<pre><code>",
-      escape(code),
+      escape(String.trim(code)),
       "</code></pre></div>"
     ]
   end
 
-  defp open_list(%{list_kind: kind} = state, kind), do: state
-
-  defp open_list(state, kind) do
-    state
-    |> close_list()
-    |> emit(["<", Atom.to_string(kind), " class=\"md-", Atom.to_string(kind), "\">"])
-    |> Map.put(:list_kind, kind)
-  end
-
-  defp close_list(%{list_kind: nil} = state), do: state
-
-  defp close_list(%{list_kind: kind} = state) do
-    state
-    |> emit(["</", Atom.to_string(kind), ">"])
-    |> Map.put(:list_kind, nil)
-  end
-
-  defp finish(%{fence: nil} = state), do: close_list(state)
-
-  defp finish(%{fence: fence} = state) do
-    state
-    |> Map.put(:fence, nil)
-    |> emit(render_fence(fence))
-    |> close_list()
-  end
-
-  defp emit(state, iodata), do: %{state | parts: [iodata | state.parts]}
+  defp raw(iodata), do: %MDEx.Raw{literal: IO.iodata_to_binary(iodata)}
 
   defp escape(value), do: Safe.to_iodata(value)
-
-  defp present?({index, _length}), do: index >= 0
-
-  defp slice(text, {start, length}), do: binary_part(text, start, length)
-
-  defp pad_inline_captures(captures) do
-    captures ++ List.duplicate({-1, 0}, 7 - length(captures))
-  end
 end

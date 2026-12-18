@@ -77,6 +77,16 @@ defmodule ExAthena.Web.PathLinksTest do
       assert html =~ ~s(phx-value-path="#{Path.join(root, "mix.exs")}")
     end
 
+    test "works inside a table cell", %{root: root} do
+      html = render("| File | Note |\n|---|---|\n| docs/design/brief.html | new |", root)
+
+      {:ok, document} = Floki.parse_fragment(html)
+      [cell | _] = Floki.find(document, "td")
+
+      assert cell |> Floki.find("a.path-link") |> Floki.text() == "docs/design/brief.html"
+      assert cell |> Floki.find("a.path-link") |> Floki.attribute("phx-click") == ["files_open"]
+    end
+
     test "leaves trailing punctuation outside the link", %{root: root} do
       html = render("Wrote docs/design/brief.html, then stopped.", root)
 
