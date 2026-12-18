@@ -63,6 +63,8 @@ defmodule ExAthena.MixProject do
       {:phoenix, "~> 1.7", optional: true},
       {:phoenix_live_view, "~> 1.0", optional: true},
       {:bandit, "~> 1.5", optional: true},
+      # Renders chat replies' Markdown in the web UI (`ExAthena.Web.Markdown`).
+      {:mdex, "~> 0.15", optional: true},
       {:bypass, "~> 2.1", only: :test},
       # phoenix_live_view 1.1's test DOM (`live/2` in tests) hard-requires
       # lazy_html, which it only declares as an optional dep — so we must pull

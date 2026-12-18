@@ -7,13 +7,14 @@ network — access is then gated by a shared-secret token printed at startup.
 
 ## Prerequisites
 
-The web UI requires three optional dependencies:
+The web UI requires four optional dependencies:
 
 ```elixir
 # mix.exs
 {:phoenix, "~> 1.7"},
 {:phoenix_live_view, "~> 1.0"},
-{:bandit, "~> 1.5"}
+{:bandit, "~> 1.5"},
+{:mdex, "~> 0.15"}
 ```
 
 ExAthena declares them `optional: true` so the core library stays lean.
@@ -273,7 +274,7 @@ session is untouched.
 | **Action indicator** | While the model runs, a `⚡ Reading · foo.ex` pill tracks the current tool call in real time. |
 | **Diff viewer** | File edits show a **▼ view** button. Click it for a color-coded line diff (`+` green / `−` red) computed server-side. |
 | **Bash output** | Bash tool calls show exit code, runtime, and stdout in a collapsible block. |
-| **Markdown** | Completed responses render headings, fenced code blocks (with language label), inline code, bold/italic, lists, links, and horizontal rules — no CDN needed. |
+| **Markdown** | Completed responses render CommonMark with GitHub's extensions: tables, task lists, nested lists, quotes, strikethrough, fenced code blocks (with language label) and links. Raw HTML shows as text, and an image shows as a link to it. |
 | **Git panel** | The ± button opens a live `git diff HEAD` panel, refreshed after each tool result. |
 | **Files panel** | The **Files** tab in the right pane browses the open folder (artifact dirs like `deps/` and `node_modules/` hidden). Click a file to view it inline — binary files are flagged, and files over 2 MB are truncated with a notice. Every open file has a **↓** download link, and `.html` files add a **preview** toggle that renders the page in a sandboxed iframe. |
 | **File links** | A path a response names becomes a link when that file really exists inside the open folder — one click opens it in the Files tab, the **↓** beside it downloads it. Anything that only looks like a path (`Fudu.Accounts.TenantClaim`, a file that was never written, a path outside the folder) stays plain text. |

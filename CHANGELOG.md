@@ -168,6 +168,24 @@ minor version. Nobody has published it yet.
 
 ### Fixed
 
+- **Chat replies show tables, task lists and the rest of GitHub-flavoured
+  Markdown** ([#373](https://github.com/udin-io/ex_athena/issues/373)). The
+  web chat drew replies with its own small renderer, which knew headings up to
+  level three, flat lists, rules, code, emphasis and links. A table showed as
+  rows of text with their pipes, and so did `####` headings, nested lists,
+  quotes, task lists and strikethrough; every line became its own line, so
+  paragraphs broke wherever the model put a newline. Replies now go through
+  MDEx (CommonMark and GitHub's extensions, on comrak): tables scroll sideways
+  on a narrow screen, task items show a ticked or empty box, and lines of one
+  paragraph join up. Raw HTML in a reply still shows as text, links still
+  open only `http`, `https`, `mailto:` and relative addresses, and file paths
+  still become links, inside table cells too. An image in a reply shows as a
+  link to it, so a reply cannot make the page load an address by itself.
+  Quotes or lists nested past 23 levels, and tables past 5,000 cells in one
+  reply, show as plain text, so one reply cannot hold up the page for seconds.
+  `mdex` joins Phoenix, LiveView and Bandit as an optional dependency the
+  web UI needs.
+
 - **`mix athena.chat --log` no longer logs what you type**
   ([#368](https://github.com/udin-io/ex_athena/issues/368)). The model provider
   logs each chat message at debug level, and the `--log` file keeps that level.

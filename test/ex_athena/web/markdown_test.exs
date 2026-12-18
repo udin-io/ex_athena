@@ -57,7 +57,7 @@ defmodule ExAthena.Web.MarkdownTest do
       assert inline =~ "<code class=\"md-code\">&lt;img"
       refute inline =~ "<img"
       assert fenced =~ "<div class=\"md-fence\">"
-      assert fenced =~ "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;"
+      assert fenced =~ ~s|&lt;script&gt;alert("xss")&lt;/script&gt;|
       refute fenced =~ "<script"
     end
 
@@ -158,8 +158,138 @@ defmodule ExAthena.Web.MarkdownTest do
     test "does not decode HTML entities into active markup" do
       html = render("&lt;img src=x onerror=alert(1)&gt;")
 
-      assert html =~ "&amp;lt;img"
+      # CommonMark reads `&lt;` as the character `<`, which is then escaped
+      # again: the reader sees `<img ...>` as text and no element is made.
+      assert html =~ "&lt;img src=x onerror=alert(1)&gt;"
       refute html =~ "<img"
+    end
+  end
+
+  describe "GitHub-flavoured Markdown" do
+    test "renders a table with its header and cells" do
+      {:ok, document} =
+        """
+        | Step | Result |
+        |------|--------|
+        | build | **passed** |
+        | test | failed |
+        """
+        |> render()
+        |> Floki.parse_fragment()
+
+      assert document |> Floki.find("table thead th") |> Enum.map(&Floki.text/1) == [
+               "Step",
+               "Result"
+             ]
+
+      assert document |> Floki.find("table tbody tr") |> length() == 2
+      assert document |> Floki.find("table tbody td strong") |> Floki.text() == "passed"
+      refute Floki.text(document) =~ "|"
+    end
+
+    test "nests a list inside a list item" do
+      {:ok, document} =
+        "- outer\n  - inner one\n  - inner two\n- second"
+        |> render()
+        |> Floki.parse_fragment()
+
+      assert document |> Floki.find("ul > li > ul > li") |> Enum.map(&Floki.text/1) == [
+               "inner one",
+               "inner two"
+             ]
+
+      assert document |> Floki.find("ul > li") |> length() == 4
+    end
+
+    test "shows a task list's done and open items without the brackets" do
+      html = render("- [x] write the test\n- [ ] ship it")
+      {:ok, document} = Floki.parse_fragment(html)
+
+      assert document |> Floki.find(".md-task--done") |> length() == 1
+      assert document |> Floki.find(".md-task--open") |> length() == 1
+      refute html =~ "[x]"
+      refute html =~ "[ ]"
+    end
+
+    test "renders strikethrough, quotes and deeper headings" do
+      html = render("#### Four\n\n> quoted\n\n~~gone~~")
+
+      assert html =~ "<h4>Four</h4>"
+      assert html =~ "<blockquote>"
+      assert html =~ "<del>gone</del>"
+    end
+
+    test "joins lines of one paragraph and splits paragraphs at blank lines" do
+      {:ok, document} =
+        "first line\nsame paragraph\n\nsecond" |> render() |> Floki.parse_fragment()
+
+      assert document |> Floki.find("p") |> Enum.map(&Floki.text/1) == [
+               "first line\nsame paragraph",
+               "second"
+             ]
+
+      assert Floki.find(document, "br") == []
+    end
+
+    test "closes a code fence a reply stopped in the middle of" do
+      html = render("Here it is:\n\n```elixir\ndef run(<input>)")
+      {:ok, document} = Floki.parse_fragment(html)
+
+      assert document |> Floki.find(".md-fence code") |> Floki.text() == "def run(<input>)"
+      assert document |> Floki.find(".md-fence-lang") |> Floki.text() == "elixir"
+      assert html =~ "&lt;input&gt;"
+    end
+
+    test "drops a javascript link inside a table cell to its label" do
+      html =
+        render("""
+        | Link |
+        |------|
+        | [open](javascript:alert(1)) |
+        """)
+
+      {:ok, document} = Floki.parse_fragment(html)
+
+      assert document |> Floki.find("td") |> Floki.text() == "open"
+      assert Floki.find(document, "a") == []
+      refute html =~ "javascript"
+    end
+
+    test "shows a link inside an image's alt text as plain text inside the image's link" do
+      for markdown <- [
+            "![see [docs](https://example.com/docs)](https://example.com/i.png)",
+            "[![see [docs](https://example.com/docs)](https://example.com/i.png)](https://example.com/home)"
+          ] do
+        {:ok, document} = markdown |> render() |> Floki.parse_fragment()
+        anchors = Floki.find(document, "a")
+
+        assert Enum.any?(anchors, fn anchor ->
+                 Floki.text(anchor) == "see docs" and
+                   Floki.attribute(anchor, "href") == ["https://example.com/i.png"]
+               end)
+
+        refute "https://example.com/docs" in Floki.attribute(anchors, "href")
+      end
+    end
+
+    test "keeps a linked image's link, with the image's alt text as its label" do
+      html = render("[![logo](https://example.com/logo.png)](https://example.com/home)")
+
+      assert html =~
+               ~s|<a class="md-link" href="https://example.com/home" target="_blank" rel="noopener noreferrer">logo</a>|
+
+      refute html =~ "logo.png"
+    end
+
+    test "shows an image as a link, so the page fetches nothing on its own" do
+      html = render("![chart](https://example.com/chart.png) ![x](javascript:alert(1))")
+
+      refute html =~ "<img"
+
+      assert html =~
+               ~s|<a class="md-link" href="https://example.com/chart.png" target="_blank" rel="noopener noreferrer">chart</a>|
+
+      refute html =~ "javascript"
     end
   end
 
@@ -174,13 +304,13 @@ defmodule ExAthena.Web.MarkdownTest do
         ---
         """)
 
-      assert html =~ ~s|<h1 class="md-h1">Heading</h1>|
+      assert html =~ "<h1>Heading</h1>"
       assert html =~ "<strong>bold</strong>"
       assert html =~ "<em>italic</em>"
-      assert html =~ "<strong><em>both</em></strong>"
+      assert html =~ "<em><strong>both</strong></em>"
       assert html =~ ~s|<code class="md-code">code</code>|
-      assert html =~ ~s|<ul class="md-ul"><li>first</li><li>second</li></ul>|
-      assert html =~ ~s|<hr class="md-hr">|
+      assert html =~ "<ul>\n<li>first</li>\n<li>second</li>\n</ul>"
+      assert html =~ "<hr>"
     end
 
     test "renders nil and malformed Markdown without raising" do
@@ -191,6 +321,46 @@ defmodule ExAthena.Web.MarkdownTest do
       mixed_fence = render("```html\nsafe\n```<img src=x onerror=alert(1)>")
       refute mixed_fence =~ "<img"
       assert mixed_fence =~ "&lt;img"
+    end
+
+    test "renders deeply nested quotes and lists without quadratic slowdown" do
+      for markdown <- [
+            String.duplicate(">", 50_000) <> " deep",
+            Enum.map_join(0..2_000, "\n", &(String.duplicate("  ", &1) <> "- item")),
+            String.duplicate("> - ", 10_000) <> "deep"
+          ] do
+        {elapsed_microseconds, html} = :timer.tc(fn -> render(markdown) end)
+
+        assert html =~ "deep" or html =~ "item"
+
+        assert elapsed_microseconds < 3_000_000,
+               "nested input took #{elapsed_microseconds / 1_000_000}s to render"
+      end
+    end
+
+    test "counts table cells across the whole reply, not table by table" do
+      header = "|" <> Enum.map_join(1..100, "|", &"c#{&1}") <> "|"
+      separator = "|" <> String.duplicate("-|", 100)
+      table = Enum.join([header, separator | List.duplicate("|x|", 48)], "\n")
+      markdown = table |> List.duplicate(100) |> Enum.join("\n\n")
+
+      html = render(markdown)
+
+      assert html =~ "<table"
+      assert byte_size(html) < 10 * byte_size(markdown)
+    end
+
+    test "shows a table too large to draw as plain text instead of padding every cell" do
+      header = "|" <> Enum.map_join(1..100, "|", &"c#{&1}") <> "|"
+      separator = "|" <> String.duplicate("-|", 100)
+      markdown = Enum.join([header, separator | List.duplicate("|x|", 10_000)], "\n")
+
+      {elapsed_microseconds, html} = :timer.tc(fn -> render(markdown) end)
+
+      refute html =~ "<table"
+      assert html =~ "c100"
+      assert byte_size(html) < 10 * byte_size(markdown)
+      assert elapsed_microseconds < 3_000_000
     end
 
     test "handles long malformed link streams without quadratic slowdown" do
