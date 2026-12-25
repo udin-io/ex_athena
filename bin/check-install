@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Builds the Hex package, adds it to an empty project as the only dependency
+# and compiles it there, the way a new user does (issue 380). Then the same in
+# a Phoenix app that has no MDEx. The other checks all run with Phoenix, LiveView, Bandit and MDEx installed, so none of them
+# notices a module that needs one of those.
+#
+# The new projects take their versions from this repo's mix.lock, so a run gives
+# the same answer until something here changes. No Hex login is needed.
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+repo=$PWD
+work=$(mktemp -d "${TMPDIR:-/tmp}/ex_athena_install.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+fail() {
+  printf '%s\n' "bin/check-install: $1" >&2
+  exit 1
+}
+
+# The projects below must not pick these up from the caller.
+unset MIX_ENV MIX_BUILD_PATH MIX_BUILD_ROOT MIX_DEPS_PATH MIX_EXS \
+  MIX_OS_DEPS_COMPILE_PARTITION_COUNT MIX_TEST_PARTITION
+
+mix hex.build --unpack --output "$work/ex_athena" </dev/null >"$work/build.log" 2>&1 ||
+  { cat "$work/build.log"; fail "the package does not build"; }
+
+# project NAME DEP... writes a project that has ex_athena and each DEP.
+project() {
+  local name=$1 extra="" dep
+  shift
+  for dep in "$@"; do extra+=", $dep"; done
+
+  mkdir -p "$work/$name/lib"
+  cp "$repo/mix.lock" "$work/$name/mix.lock"
+  cat >"$work/$name/mix.exs" <<MIX
+defmodule App.MixProject do
+  use Mix.Project
+
+  def project,
+    do: [app: :app, version: "0.1.0", deps: [{:ex_athena, path: "../ex_athena"}$extra]]
+
+  def application, do: [extra_applications: [:logger]]
+end
+MIX
+  cd "$work/$name"
+}
+
+# compile NAME gets and compiles the dependencies of the project we are in. A module that calls a missing package compiles
+# with a warning and crashes when it runs, so a warning fails too.
+compile() {
+  local name=$1
+
+  mix deps.get </dev/null >"$work/get.log" 2>&1 ||
+    { cat "$work/get.log"; fail "$name: mix deps.get failed"; }
+  mix deps.compile </dev/null >"$work/compile.log" 2>&1 ||
+    { tail -40 "$work/compile.log"; fail "$name: ex_athena does not compile"; }
+
+  sed -n '/^==> ex_athena$/,$p' "$work/compile.log" >"$work/ours.log"
+  [[ -s "$work/ours.log" ]] || fail "$name: mix deps.compile did not compile ex_athena"
+  if grep -q 'warning:' "$work/ours.log"; then
+    cat "$work/ours.log"
+    fail "$name: ex_athena compiles with warnings"
+  fi
+}
+
+web=('{:phoenix, "~> 1.7"}' '{:phoenix_live_view, "~> 1.0"}' '{:bandit, "~> 1.5"}')
+
+project empty
+compile empty
+
+for name in phoenix phoenix_live_view bandit mdex; do
+  [[ ! -d "deps/$name" ]] || fail "the empty project pulled in $name"
+done
+
+mix run -e '
+{:ok, %{text: "hello"}} =
+  ExAthena.query("hi", provider: :mock, mock: [text: "hello"])
+' </dev/null || fail "ExAthena does not run without the optional packages"
+
+for task in "athena.web" "athena.trace abc"; do
+  # shellcheck disable=SC2086
+  if mix $task </dev/null >"$work/task.log" 2>&1; then
+    fail "mix $task did not stop without the optional packages"
+  fi
+  grep -q '{:mdex,' "$work/task.log" ||
+    { cat "$work/task.log"; fail "mix $task does not name the packages to add"; }
+done
+
+# The same project adds the web packages and runs the commands `mix athena.web`
+# printed.
+project empty "${web[@]}" '{:mdex, "~> 0.15"}'
+for command in "deps.get" "deps.clean ex_athena --build" "deps.compile"; do
+  grep -qx " *mix $command" "$work/task.log" || fail "the error does not print mix $command"
+  # shellcheck disable=SC2086
+  mix $command </dev/null >"$work/add.log" 2>&1 ||
+    { tail -40 "$work/add.log"; fail "mix $command failed"; }
+done
+mix run -e 'true = Code.ensure_loaded?(ExAthena.Web.Endpoint)' </dev/null ||
+  fail "the web UI is not built after the web packages are added"
+
+# A Phoenix app has three of the four packages the web UI needs.
+project phoenix_app "${web[@]}"
+compile phoenix_app
+
+printf '%s\n' "bin/check-install: ex_athena compiles alone, gains its web UI later, and compiles without mdex"

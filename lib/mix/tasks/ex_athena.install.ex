@@ -5,7 +5,7 @@ if Code.ensure_loaded?(Igniter) do
     @moduledoc """
     Installs ExAthena into your project.
 
-    Run once after adding `{:ex_athena, "~> 0.19"}` to `mix.exs`, or via Igniter:
+    Run once after adding `{:ex_athena, "~> 0.22"}` to `mix.exs`, or via Igniter:
 
         mix igniter.install ex_athena
         mix ex_athena.install
@@ -97,12 +97,14 @@ if Code.ensure_loaded?(Igniter) do
       Interactive front-ends (optional deps)
       ──────────────────────────────────────
       The TUI and web UI ship as optional deps so the core library stays
-      lean. Add the ones you want to your mix.exs, then run mix deps.get:
+      lean. Add the ones you want to your mix.exs:
       • `mix athena.chat` — full-screen terminal TUI. Needs
         {:ex_ratatui, "~> 0.10"}.
       • `mix athena.web` — Phoenix LiveView web UI. Needs
-        {:phoenix, "~> 1.7"}, {:phoenix_live_view, "~> 1.0"}, and
-        {:bandit, "~> 1.5"}.
+        {:phoenix, "~> 1.7"}, {:phoenix_live_view, "~> 1.0"},
+        {:bandit, "~> 1.5"}, and {:mdex, "~> 0.15"}.
+      Then build ExAthena again: mix deps.get,
+      mix deps.clean ex_athena --build, mix deps.compile.
 
       Full docs: https://hexdocs.pm/ex_athena.
       """)

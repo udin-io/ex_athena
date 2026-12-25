@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.22.3 — Installs without Phoenix
+
+### Fixed
+
+- **ExAthena compiles in a project that does not have Phoenix**
+  ([#380](https://github.com/udin-io/ex_athena/issues/380)). A project with
+  only `{:ex_athena, "0.22.1"}` stopped at its first compile with "module
+  Phoenix.Component is not loaded". It compiled only after you added `phoenix`,
+  `phoenix_live_view`, `bandit` and `mdex`, and the readme did not name `mdex`.
+  A Phoenix app without `mdex` stopped too.
+
+  The web UI is now built only when all four packages are there. Without them
+  you get the library and the terminal parts, and `mix athena.web` and
+  `mix athena.trace` stop and list the packages to add. If you come from
+  v0.22.0 and use the web UI, add `{:mdex, "~> 0.15"}`: it needs that package
+  since v0.22.1. `mix ex_athena.upgrade` says so too.
+
+  Mix does not build ExAthena again when you add one of these packages later.
+  Every message and guide that names them now gives the commands that do:
+  `mix deps.get`, `mix deps.clean ex_athena --build`, `mix deps.compile`.
+
+- **The readme and the guides no longer tell you to add `claude_code`.**
+  ExAthena installs it itself.
+
+### Changed
+
+- **CI installs the package in an empty project.** `bin/check-install` builds
+  the Hex package, compiles it with no other dependency, and runs it there. Then
+  it adds the web packages with the commands above and checks that the web UI
+  is built, and compiles it in a Phoenix app without `mdex`.
+
 ## v0.22.2 — Calls to a local model no longer go to OpenAI
 
 ### Security
@@ -65,12 +96,12 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Ollama itself sends a model whose name ends in `-cloud` to Ollama's own
   servers. ExAthena does not change that.
 
-## Unreleased
+## v0.22.1 — One chat in place of four modes, and a dependency update
 
 ### Breaking
 
-These need the next release to be v0.23.0: on 0.x, a breaking change moves the
-minor version. Nobody has published it yet.
+This release came out with a patch number, so `~> 0.22.0` brings these in.
+Read them before you move from v0.22.0.
 
 - **One chat in place of the four chat modes; you pick how much it may do**
   ([#322](https://github.com/udin-io/ex_athena/issues/322)). The web UI and the terminal UI asked you to choose ReAct, Plan & Solve, Reflexion or
@@ -482,10 +513,6 @@ minor version. Nobody has published it yet.
   follows how full that window is, instead of only the cumulative token cap.
   A provider that reports no window never stops a run on this check;
   compaction still sizes itself against a 128,000-token guess then.
-
-## v0.22.1 — Dependency update
-
-### Changed
 
 - **The lock moves bandit to 1.14.1, jsv to 0.27.0 and phoenix_html to 4.4.0**
   ([#296](https://github.com/udin-io/ex_athena/issues/296)). bandit 1.14.1

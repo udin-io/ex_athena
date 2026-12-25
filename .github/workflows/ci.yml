@@ -7,6 +7,7 @@
 #     * mix compile --warnings-as-errors   (on Elixir 1.18; see the test job)
 #     * mix test                           (whole matrix)
 #     * mix format --check-formatted
+#     * bin/check-install                  (the package alone in an empty project)
 #
 #   ADVISORY — runs on every PR, prints its findings, never fails the build:
 #     * mix compile --warnings-as-errors   (on Elixir 1.19 / 1.20)
@@ -162,6 +163,22 @@ jobs:
 
       - name: BLOCKING — mix format --check-formatted
         run: mix format --check-formatted
+
+  install:
+    # BLOCKING. Every other job installs the optional packages, so only this one
+    # fails when the library needs one of them (issue 380).
+    name: install in an empty project
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27.3.4.17"
+          elixir-version: "1.18.5"
+
+      - name: BLOCKING — bin/check-install
+        run: bin/check-install
 
   security:
     # This library shells out to OS processes, drives an HTTP client, and ships

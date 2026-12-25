@@ -18,7 +18,15 @@ The web UI requires four optional dependencies:
 ```
 
 ExAthena declares them `optional: true` so the core library stays lean.
-Without them, `mix athena.web` prints an error and exits.
+Without all four, ExAthena compiles without its web UI, and `mix athena.web`
+stops and lists the packages to add. If you add them later, build ExAthena
+again:
+
+```bash
+mix deps.get
+mix deps.clean ex_athena --build
+mix deps.compile
+```
 
 The JS bundle is served directly from the installed Hex packages — there is no
 npm or esbuild step.

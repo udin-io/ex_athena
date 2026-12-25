@@ -16,7 +16,13 @@ The TUI requires the optional `:ex_ratatui` dependency:
 
 ExAthena declares it `optional: true` so projects that only use the
 programmatic API don't pull it in. Without it, `mix athena.chat` prints
-an error and exits.
+an error and exits. If you add it later, build ExAthena again:
+
+```bash
+mix deps.get
+mix deps.clean ex_athena --build
+mix deps.compile
+```
 
 ## Launching
 

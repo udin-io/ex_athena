@@ -104,12 +104,7 @@ its reply text is the final answer. Pass the SDK's own knobs
 (`:allowed_tools`, `:permission_mode`, `:resume`, `:continue`, MCP servers) via
 `:provider_opts`.
 
-The `claude_code` dep is declared `optional: true` on `ex_athena`; if you
-use this provider, add it to your own deps:
-
-```elixir
-{:claude_code, "~> 0.36"}
-```
+ExAthena installs the `claude_code` package itself.
 
 ### Capabilities
 
