@@ -5,6 +5,66 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.22.2 — Calls to a local model no longer go to OpenAI
+
+### Security
+
+- **A call to a local model with no address set went to OpenAI**
+  ([#379](https://github.com/udin-io/ex_athena/issues/379)). If you used
+  `:ollama`, `:llamacpp` or `:exo` and set no `base_url`, ExAthena sent the
+  whole request to `https://api.openai.com/v1`: the prompt, the system prompt,
+  the conversation, and any file text or tool results in it. It gave you an
+  error, or an answer that looked like the local model's.
+
+  **Who was affected.** You were, on any version from v0.4.1 to v0.22.1 that
+  had the provider, if one of these is true:
+
+  - You called `ExAthena.query/2`, `stream/3`, `embed/2`,
+    `extract_structured/2`, `StructuredOutput.request/3` or `run/2` (with its
+    helpers, summaries and compaction) for a local provider, with no `base_url` in the call or in that
+    provider's config.
+  - You had a `base_url` in the config of both the local provider and `:openai`
+    or `:openai_compatible`. `query/2`, `stream/3`, `extract_structured/2` and
+    `StructuredOutput.request/3` mixed the two and could take the cloud one.
+    Up to v0.12.1, `run/2` did too. Only a `base_url` in the call itself
+    prevented this.
+  - A chat on a cloud provider started a helper whose definition names a local
+    provider. The helper could get the chat's address and key, and what its
+    `read_summary`, `web_fetch` and `spawn_agent` tools sent went to the
+    chat's provider.
+
+  The web chat and the terminal chat fill the address in themselves, so their
+  own messages stayed local. The one exception is the terminal chat of v0.12.0
+  and v0.12.1, when both configs had a `base_url`.
+
+  **What OpenAI did with it.** When you had set no key, ExAthena sent a
+  placeholder such as `ollama`. OpenAI refuses that key, but it had already
+  received the text. When a real key was in the call, in the local provider's
+  config or in `config :ex_athena, :openai`, ExAthena could send that key, and
+  OpenAI could answer. Up to v0.4.6, a llama.cpp call had no placeholder and
+  could use the `OPENAI_API_KEY` variable.
+
+  **What happens now.** Every call to a local provider goes to the `base_url`
+  in the call, then the one in that provider's config, then the server's usual
+  one: `http://localhost:11434` for Ollama, `:8080` for llama.cpp, `:52415` for
+  exo. An empty address counts as not set. A local call that still has no
+  address stops with an error before it sends anything. A helper on a local
+  provider, and the tools it uses, stay on that provider and on the helper's own
+  model, unless it starts a helper you defined on another provider.
+
+  **What to do.** Upgrade. If you were affected, treat what you sent as shared
+  with OpenAI, or with the cloud provider you had set, and change any password
+  or key that was in it. Then check two settings:
+
+  - A local provider now reads only its own config. If your llama.cpp key or
+    address is under `config :ex_athena, :openai`, move it to `:llamacpp`.
+  - A helper on a local provider no longer uses the address of a chat on
+    another provider. If your Ollama runs on another machine, set
+    `config :ex_athena, :ollama, base_url: "http://that-machine:11434"`.
+
+  Ollama itself sends a model whose name ends in `-cloud` to Ollama's own
+  servers. ExAthena does not change that.
+
 ## Unreleased
 
 ### Breaking

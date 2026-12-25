@@ -43,6 +43,7 @@ defmodule ExAthena.Agents do
   """
 
   alias ExAthena.Agents.Definition
+  alias ExAthena.Config
 
   @user_dir Path.expand("~/.config/ex_athena/agents")
   @project_subdir ".exathena/agents"
@@ -86,16 +87,29 @@ defmodule ExAthena.Agents do
   Apply a definition's frontmatter to a base keyword list of run
   options. Definition fields override the parent's values when set;
   unset fields pass through.
+
+  A definition that names another, local provider does not get the parent's
+  `:base_url` and `:api_key`: they belong to the parent's provider, and the
+  local model's prompt would go there.
   """
   @spec apply_to_opts(Definition.t(), keyword()) :: keyword()
   def apply_to_opts(%Definition{} = def, opts) when is_list(opts) do
     opts
+    |> drop_other_address(def.provider)
     |> maybe_put(:model, def.model)
     |> maybe_put(:provider, def.provider)
     |> maybe_put(:tools, def.tools)
     |> maybe_put(:phase, def.permissions)
     |> maybe_put(:mode, def.mode)
     |> merge_system_prompt(def.system_prompt)
+  end
+
+  defp drop_other_address(opts, provider) do
+    parent = opts[:provider] || Application.get_env(:ex_athena, :default_provider)
+
+    if Config.default_base_url(provider) && provider != parent,
+      do: Keyword.drop(opts, [:base_url, :api_key]),
+      else: opts
   end
 
   defp maybe_put(opts, _key, nil), do: opts

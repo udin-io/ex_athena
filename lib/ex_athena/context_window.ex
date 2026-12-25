@@ -3,12 +3,10 @@ defmodule ExAthena.ContextWindow do
 
   use GenServer
 
+  alias ExAthena.Config
+
   @table :ex_athena_context_window_cache
   @timeout_ms 3_000
-
-  @ollama_default "http://localhost:11434"
-  @llamacpp_default "http://localhost:8080"
-  @exo_default "http://localhost:52415"
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, [], name: __MODULE__)
 
@@ -313,34 +311,8 @@ defmodule ExAthena.ContextWindow do
 
   defp extract_exo_context(_, _), do: :error
 
-  defp resolve_base_url(opts, backend) do
-    default =
-      case backend do
-        :ollama -> configured_ollama_url()
-        :llamacpp -> configured_llamacpp_url()
-        :exo -> configured_exo_url()
-      end
-
-    strip_openai_suffix(Keyword.get(opts, :base_url, default))
-  end
-
-  defp configured_ollama_url do
-    :ex_athena
-    |> Application.get_env(:ollama, [])
-    |> Keyword.get(:base_url, @ollama_default)
-  end
-
-  defp configured_llamacpp_url do
-    :ex_athena
-    |> Application.get_env(:llamacpp, [])
-    |> Keyword.get(:base_url, @llamacpp_default)
-  end
-
-  defp configured_exo_url do
-    :ex_athena
-    |> Application.get_env(:exo, [])
-    |> Keyword.get(:base_url, @exo_default)
-  end
+  defp resolve_base_url(opts, backend),
+    do: backend |> Config.local_base_url(opts) |> strip_openai_suffix()
 
   defp strip_openai_suffix(url) when is_binary(url) do
     url

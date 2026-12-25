@@ -130,10 +130,10 @@ defmodule ExAthena.Config do
     exo: :exo
   }
 
-  # The local daemons' stock hosts. This is the single copy of these URLs:
-  # the listing path (`ExAthena.list_models/2`) and the TUI runner both read
-  # it through `default_base_url/1`, so a zero-config setup talks to each
-  # daemon's stock port instead of failing on a missing base_url (#189).
+  # The local daemons' stock hosts. Every
+  # call to a local provider falls back to them through `local_base_url/2`. A
+  # local call that carries no address reaches OpenAI, because req_llm's
+  # `openai` adapter has its own default (#379).
   @local_daemon_base_urls %{
     ollama: "http://localhost:11434",
     llamacpp: "http://localhost:8080",
@@ -275,9 +275,29 @@ defmodule ExAthena.Config do
   These defaults only ever fill absence — an explicitly configured or
   caller-passed `:base_url` always wins — and cloud providers deliberately
   have no entry, so they can never inherit a localhost default.
+  `local_base_url/2` applies that order.
   """
   @spec default_base_url(atom() | module() | nil) :: String.t() | nil
   def default_base_url(provider), do: Map.get(@local_daemon_base_urls, provider)
+
+  @doc """
+  The address a call to a local provider (`:ollama`, `:llamacpp`, `:exo`) goes
+  to; `nil` for every other provider.
+
+  The first address that is set wins: `opts[:base_url]`, then
+  `config :ex_athena, provider, base_url: ...`, then `default_base_url/1`. A
+  `nil` or blank address counts as not set.
+  """
+  @spec local_base_url(atom() | module() | nil, keyword()) :: String.t() | nil
+  def local_base_url(provider, opts) do
+    if default = default_base_url(provider) do
+      Enum.find([opts[:base_url], provider_env(provider)[:base_url]], default, &address?/1)
+    end
+  end
+
+  @doc false
+  @spec address?(term()) :: boolean()
+  def address?(url), do: is_binary(url) and String.trim(url) != ""
 
   @doc """
   Resolve a provider atom (or module) to its implementing module.
@@ -374,15 +394,28 @@ defmodule ExAthena.Config do
 
   Flattens per-call overrides + application env for this provider into one
   keyword list. Providers use `Keyword.get/3` on the result.
+
+  A local provider always gets a `:base_url` (see `local_base_url/2`) and reads
+  only its own config, whether or not the caller passes `provider_atom`.
   """
   @spec provider_opts(module(), keyword(), atom() | nil) :: keyword()
   def provider_opts(provider_module, opts, provider_atom \\ nil) do
-    atom = provider_atom || Keyword.get(opts, :provider)
+    atom = provider_atom || Keyword.get(opts, :provider) || local_provider(opts)
     app_env = provider_app_env(provider_module, atom)
 
-    app_env
-    |> Keyword.merge(opts)
-    |> Keyword.delete(:provider)
+    merged = app_env |> Keyword.merge(opts) |> Keyword.delete(:provider)
+
+    case local_base_url(atom, opts) do
+      nil -> merged
+      address -> Keyword.put(merged, :base_url, address)
+    end
+  end
+
+  # `pop_provider!/1` drops the provider atom, and leaves this mark on a call
+  # to a local one.
+  defp local_provider(opts) do
+    backend = Keyword.get(opts, :openai_compatible_backend)
+    if is_map_key(@local_openai_compatible_backends, backend), do: backend
   end
 
   # Every built-in provider atom (:ollama, :openai, :gemini, :claude, …) maps to
@@ -405,9 +438,9 @@ defmodule ExAthena.Config do
     end)
   end
 
-  # A module may correspond to multiple atoms (OpenAICompatible covers
-  # :openai, :openai_compatible, :llamacpp). We accumulate config from all
-  # of them so users can write `config :ex_athena, :openai, api_key: "..."`.
+  # Every atom of a module, so an `:openai_compatible` call also reads
+  # `config :ex_athena, :openai, api_key: "..."`. A local provider reads only
+  # its own config.
   defp provider_atoms(provider_module) do
     @builtin_providers
     |> Enum.filter(fn {_atom, mod} -> mod == provider_module end)

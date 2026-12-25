@@ -282,15 +282,19 @@ defmodule ExAthena.Providers.ReqLLMTest do
   describe "build_opts/2 substitutes a placeholder api_key for backends that ignore auth" do
     alias ExAthena.Request
 
+    # A local backend needs an address.
+    defp build_local(request, opts),
+      do: Adapter.build_opts(request, [base_url: "http://localhost:9000"] ++ opts)
+
     test ":ollama backend with no api_key gets the \"ollama\" placeholder" do
       request = %Request{messages: []}
-      {:ok, opts} = Adapter.build_opts(request, openai_compatible_backend: :ollama)
+      {:ok, opts} = build_local(request, openai_compatible_backend: :ollama)
       assert Keyword.get(opts, :api_key) == "ollama"
     end
 
     test ":llamacpp backend with no api_key gets the \"llamacpp\" placeholder" do
       request = %Request{messages: []}
-      {:ok, opts} = Adapter.build_opts(request, openai_compatible_backend: :llamacpp)
+      {:ok, opts} = build_local(request, openai_compatible_backend: :llamacpp)
       assert Keyword.get(opts, :api_key) == "llamacpp"
     end
 
@@ -298,7 +302,7 @@ defmodule ExAthena.Providers.ReqLLMTest do
       request = %Request{messages: []}
 
       {:ok, opts} =
-        Adapter.build_opts(request, openai_compatible_backend: :llamacpp, api_key: "real-key")
+        build_local(request, openai_compatible_backend: :llamacpp, api_key: "real-key")
 
       assert Keyword.get(opts, :api_key) == "real-key"
     end

@@ -160,5 +160,24 @@ defmodule ExAthena.AgentsTest do
       assert opts[:model] == "default-model"
       assert opts[:provider] == :mock
     end
+
+    test "a definition on another, local provider drops the parent's address and key" do
+      parent = [provider: :openai, base_url: "https://cloud.test/v1", api_key: "k", cwd: "/x"]
+
+      for provider <- [:ollama, :llamacpp, :exo] do
+        def = %Definition{name: "x", description: "y", provider: provider}
+        opts = Agents.apply_to_opts(def, parent)
+        assert Keyword.take(opts, Keyword.keys(parent)) == [provider: provider, cwd: "/x"]
+      end
+    end
+
+    test "a definition on the parent's own provider keeps its address and key" do
+      parent = [provider: :ollama, base_url: "http://gpu.test:9000", api_key: "k"]
+      def = %Definition{name: "x", description: "y", provider: :ollama}
+
+      opts = Agents.apply_to_opts(def, parent)
+      assert opts[:base_url] == "http://gpu.test:9000"
+      assert opts[:api_key] == "k"
+    end
   end
 end
