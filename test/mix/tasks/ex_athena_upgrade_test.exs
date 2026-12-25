@@ -79,6 +79,7 @@ defmodule Mix.Tasks.ExAthena.UpgradeTest do
       assert notice =~ "phoenix"
       assert notice =~ "phoenix_live_view"
       assert notice =~ "bandit"
+      assert notice =~ "mdex"
       assert notice =~ "mix athena.chat"
       assert notice =~ "mix athena.web"
     end
@@ -92,6 +93,19 @@ defmodule Mix.Tasks.ExAthena.UpgradeTest do
       # `> 0.11.0 and <= 0.12.0`.
       notice = Enum.join(igniter.notices, "\n")
       refute notice =~ "tool-result split"
+    end
+  end
+
+  describe "0.22.3 (the web UI needs mdex)" do
+    test "tells a project on 0.22.0 or 0.22.1 which package to add" do
+      for from <- ["0.22.0", "0.22.1"] do
+        igniter =
+          Igniter.compose_task(test_project(), "ex_athena.upgrade", [from, "0.22.3"])
+
+        notice = Enum.join(igniter.notices, "\n")
+        assert notice =~ ~s({:mdex, "~> 0.15"})
+        assert notice =~ "mix deps.clean ex_athena --build"
+      end
     end
   end
 

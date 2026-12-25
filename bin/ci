@@ -44,6 +44,7 @@ advisory() {
 blocking "format" env MIX_ENV=test mix format --check-formatted
 blocking "compile --warnings-as-errors (test)" env MIX_ENV=test mix compile --force --warnings-as-errors
 blocking "test" env MIX_ENV=test mix test
+blocking "install in an empty project" bin/check-install
 
 advisory "credo --strict" mix credo --strict
 advisory "sobelow" mix sobelow --config

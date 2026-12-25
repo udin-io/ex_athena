@@ -30,6 +30,8 @@ if Code.ensure_loaded?(Igniter) do
         `list_models_from/1` once `ExAthena.Provider` grew a
         `list_models/1` callback taking an incompatible argument. The
         zero-arity `list_models/0` is unchanged.
+      * **`0.22.3`** — notices that the web UI needs `mdex` too, since
+        v0.22.1, and is left out of the build without it.
     """
 
     use Igniter.Mix.Task
@@ -59,7 +61,8 @@ if Code.ensure_loaded?(Igniter) do
       upgrades = %{
         "0.4.0" => [&upgrade_0_3_to_0_4/2],
         "0.12.0" => [&upgrade_0_11_to_0_12/2],
-        "0.18.0" => [&upgrade_0_17_to_0_18/2]
+        "0.18.0" => [&upgrade_0_17_to_0_18/2],
+        "0.22.3" => [&notice_web_ui_needs_mdex/2]
       }
 
       Igniter.Upgrades.run(igniter, arguments.from, arguments.to, upgrades, options)
@@ -161,14 +164,40 @@ if Code.ensure_loaded?(Igniter) do
           {:ex_ratatui, "~> 0.10"},
 
           # Phoenix LiveView web UI — `mix athena.web`
+          # (mdex since v0.22.1)
           {:phoenix, "~> 1.7"},
           {:phoenix_live_view, "~> 1.0"},
           {:bandit, "~> 1.5"},
+          {:mdex, "~> 0.15"},
 
-      Then run `mix deps.get`. If you only use ExAthena as a library
+      Then run `mix deps.get`, `mix deps.clean ex_athena --build` and
+      `mix deps.compile`. If you only use ExAthena as a library
       (via `ExAthena.run/2` / `Loop.run/2`), no action is needed.
 
       See CHANGELOG.md (v0.12.0 → Packaging) for details.
+      """)
+    end
+
+    # ── 0.22.3 migration ─────────────────────────────────────────────
+
+    # v0.22.1 made the web UI need mdex. A project that has the other three
+    # packages keeps compiling and loses the web UI with no other sign.
+    defp notice_web_ui_needs_mdex(igniter, _opts) do
+      Igniter.add_notice(igniter, """
+      ⚠ `mix athena.web` and `mix athena.trace` now need one more package.
+
+      Without all four packages below, ExAthena leaves its web UI out:
+
+          {:phoenix, "~> 1.7"},
+          {:phoenix_live_view, "~> 1.0"},
+          {:bandit, "~> 1.5"},
+          {:mdex, "~> 0.15"},
+
+      If you use the web UI, add the ones you do not have to your mix.exs,
+      then run `mix deps.get`, `mix deps.clean ex_athena --build` and
+      `mix deps.compile`. If you do not use it, there is nothing to do.
+
+      See CHANGELOG.md (v0.22.3 → Fixed) for details.
       """)
     end
 

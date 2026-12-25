@@ -115,6 +115,7 @@ defmodule Mix.Tasks.ExAthena.InstallTest do
     assert notice =~ "mix athena.web"
     assert notice =~ "optional"
     assert notice =~ "ex_ratatui"
+    assert notice =~ "mdex"
   end
 
   test "is idempotent — re-running preserves user changes" do

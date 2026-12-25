@@ -90,10 +90,17 @@ defmodule Mix.Tasks.Athena.Chat do
     if Code.ensure_loaded?(Tui) do
       apply(Tui, :start, [opts])
     else
-      Mix.raise(
-        "mix athena.chat requires the optional :ex_ratatui dependency. " <>
-          "Add `{:ex_ratatui, \"~> 0.10\"}` to your deps and re-run."
-      )
+      Mix.raise("""
+      mix athena.chat needs the package ex_ratatui. Add it to your mix.exs:
+
+          {:ex_ratatui, "~> 0.10"}
+
+      Then build ExAthena again, so it includes the terminal chat:
+
+          mix deps.get
+          mix deps.clean ex_athena --build
+          mix deps.compile
+      """)
     end
   end
 

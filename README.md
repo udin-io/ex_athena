@@ -17,7 +17,7 @@ hooks, permissions, and streaming semantics across every provider.
 > Two front-ends ride on top: a full-screen terminal TUI (`mix athena.chat`)
 > and a Phoenix LiveView web UI (`mix athena.web`) with session recall, fork,
 > and a diff viewer; their deps (`ex_ratatui`, `phoenix`, `phoenix_live_view`,
-> `bandit`) are **optional**, so the core library stays lean.
+> `bandit`, `mdex`) are **optional**, so the core library stays lean.
 >
 > v0.19 adds **verification rails** — `ExAthena.Provenance` derives what a run
 > *actually did* from its own tool calls, one-shot gates stand between a run
@@ -61,21 +61,29 @@ Or manually — add to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:ex_athena, "~> 0.19"},
-    # optional — only needed for the Claude provider:
-    {:claude_code, "~> 0.36"},
+    {:ex_athena, "~> 0.22"},
     # optional — only needed for the TUI (`mix athena.chat`):
     {:ex_ratatui, "~> 0.10"},
-    # optional — only needed for the web UI (`mix athena.web`):
+    # optional — the web UI (`mix athena.web`) needs all four:
     {:phoenix, "~> 1.7"},
     {:phoenix_live_view, "~> 1.0"},
-    {:bandit, "~> 1.5"}
+    {:bandit, "~> 1.5"},
+    {:mdex, "~> 0.15"}
   ]
 end
 ```
 
-The core agent loop has no Phoenix/TUI dependency; add the optional deps above
-only if you want `mix athena.chat` or `mix athena.web`. Then run
+The first line is enough for the library. Add the optional packages only if you
+want `mix athena.chat` or `mix athena.web`. If you add them later, build ExAthena
+again, so it includes the parts that need them:
+
+```bash
+mix deps.get
+mix deps.clean ex_athena --build
+mix deps.compile
+```
+
+Then run
 `mix ex_athena.install` once to wire up defaults, or configure manually (see
 [Configuration](#configuration)).
 
@@ -206,7 +214,7 @@ The sidebar lets you switch provider, model, and what the chat may do without re
 
 The web UI is a Phoenix LiveView application that requires no separate server process — `mix athena.web` starts everything in one command. Sessions are serialized with `:erlang.term_to_binary` and survive restarts. The JS bundle is served directly from the installed `phoenix` and `phoenix_live_view` hex packages, so there is no npm or esbuild step.
 
-> **Note:** `phoenix`, `phoenix_live_view`, and `bandit` are optional dependencies. Add them to your `mix.exs` (see [Install](#install)) before running `mix athena.web`.
+> **Note:** `phoenix`, `phoenix_live_view`, `bandit` and `mdex` are optional dependencies. Add them to your `mix.exs` (see [Install](#install)) before running `mix athena.web`.
 
 ## Providers
 
