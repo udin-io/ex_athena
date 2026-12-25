@@ -40,7 +40,7 @@ defmodule ExAthena.Providers.ReqLLM do
 
   require Logger
 
-  alias ExAthena.{Embedding, Error, ModelDiscovery, ModelListing, Request, Response}
+  alias ExAthena.{Config, Embedding, Error, ModelDiscovery, ModelListing, Request, Response}
   alias ExAthena.Messages.{Message, ToolResult}
   alias ExAthena.Providers.ReqLLM.Gemini
   alias ExAthena.Tuning
@@ -206,7 +206,7 @@ defmodule ExAthena.Providers.ReqLLM do
   @impl ExAthena.Provider
   def embed(input, opts) do
     with {:ok, model_spec} <- resolve_embedding_model(opts),
-         req_opts = build_embed_opts(opts),
+         {:ok, req_opts} <- build_embed_opts(opts),
          :ok <- gemini_preflight(model_spec, req_opts, :embed) do
       Logger.info(
         "#{@log_prefix} →embed model=#{model_id(model_spec)} inputs=#{length(List.wrap(input))}"
@@ -292,6 +292,7 @@ defmodule ExAthena.Providers.ReqLLM do
     |> Keyword.merge(Keyword.get(opts, :provider_opts, []))
     |> fold_extra_headers(Keyword.get(opts, :extra_headers))
     |> put_embed_timeout(Keyword.get(opts, :timeout_ms))
+    |> require_local_address(backend)
   end
 
   # The embedding option schema is narrower than the chat one and rejects a
@@ -587,8 +588,29 @@ defmodule ExAthena.Providers.ReqLLM do
 
     provider_opts = Keyword.get(opts, :provider_opts, [])
     merged = Keyword.merge(base_opts, provider_opts)
-    merged = fold_extra_headers(merged, Keyword.get(opts, :extra_headers))
-    {:ok, merged}
+
+    merged
+    |> fold_extra_headers(Keyword.get(opts, :extra_headers))
+    |> require_local_address(backend)
+  end
+
+  # req_llm sends a call with no address to OpenAI. A local provider's prompt
+  # must never go there, so this checks the final options, after the caller's
+  # `:provider_opts`, and before anything is sent.
+  defp require_local_address(req_opts, nil), do: {:ok, req_opts}
+
+  defp require_local_address(req_opts, backend) do
+    if Config.address?(req_opts[:base_url]) do
+      {:ok, req_opts}
+    else
+      {:error,
+       Error.new(
+         :bad_request,
+         "no address for the local provider #{backend}: pass `base_url:` or set " <>
+           "`config :ex_athena, :#{backend}, base_url: \"http://localhost:<port>\"`",
+         provider: :req_llm
+       )}
+    end
   end
 
   # Reasoning effort resolves per request first, then from the `:model` rail
@@ -673,15 +695,12 @@ defmodule ExAthena.Providers.ReqLLM do
   # the bare host (`http://localhost:11434`) or the OpenAI prefix
   # (`http://localhost:11434/v1`). req_llm's openai adapter expects the prefix
   # to already include `/v1`. Append it when the caller passed the bare host.
-  defp normalize_base_url(nil, _backend), do: nil
   defp normalize_base_url(url, nil), do: url
 
-  defp normalize_base_url(url, _backend) when is_binary(url) do
-    trimmed = String.trim_trailing(url, "/")
-
-    cond do
-      String.ends_with?(trimmed, "/v1") -> trimmed
-      true -> trimmed <> "/v1"
+  defp normalize_base_url(url, _backend) do
+    if Config.address?(url) do
+      trimmed = String.trim_trailing(url, "/")
+      if String.ends_with?(trimmed, "/v1"), do: trimmed, else: trimmed <> "/v1"
     end
   end
 

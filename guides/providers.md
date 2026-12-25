@@ -45,6 +45,15 @@ config :ex_athena, :openai_compatible,
   model: "gpt-4o-mini"
 ```
 
+`:llamacpp` reads only its own block, never `:openai` or
+`:openai_compatible`. With no `base_url` it uses `http://localhost:8080`:
+
+```elixir
+config :ex_athena, :llamacpp,
+  base_url: "http://localhost:8080",
+  model: "qwen3-coder"
+```
+
 ### Swap endpoint per-call
 
 ```elixir

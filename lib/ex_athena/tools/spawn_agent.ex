@@ -70,6 +70,7 @@ defmodule ExAthena.Tools.SpawnAgent do
     Worktree
   }
 
+  alias ExAthena.Config
   alias ExAthena.Loop.Terminations
   alias ExAthena.Orchestrator.AgentInfo
   alias ExAthena.Tuning
@@ -175,6 +176,9 @@ defmodule ExAthena.Tools.SpawnAgent do
   # summary of a summary, and a depth-5 tree was observed reaching 33 nodes.
   # See the depth rail in execute/2.
   @default_max_agent_depth 2
+
+  # What says where a model call goes.
+  @provider_keys [:provider, :model, :base_url, :api_key]
 
   # Working time a worker gets when nothing narrower applies. See
   # `configured_timeout/1` and `ExAthena.Agents.Deadline`.
@@ -510,6 +514,7 @@ defmodule ExAthena.Tools.SpawnAgent do
       |> Keyword.put(:tools, effective_tools(args, agent_def, ctx.assigns || %{}))
       |> apply_prompt_suffix(ctx)
       |> attribute_events(sub_id, ctx, args, agent_def, child_depth)
+      |> keep_local_calls_local()
       |> put_deadline(deadline, wait_counter, now)
       |> Keyword.put(:parent_session_id, ctx.session_id)
       |> inherit_guardrails(ctx)
@@ -1650,6 +1655,24 @@ defmodule ExAthena.Tools.SpawnAgent do
           {:ok, def} -> {def, Agents.apply_to_opts(def, base_opts)}
           {:error, :not_found} -> {nil, base_opts}
         end
+    end
+  end
+
+  # The worker's own tools (`read_summary`, `web_fetch`, `spawn_agent`) call
+  # the model named in its assigns, which still hold the chat's provider. A
+  # worker on a local provider reads files for its model alone, so those calls
+  # go to that provider too.
+  defp keep_local_calls_local(sub_opts) do
+    if Config.default_base_url(sub_opts[:provider]) do
+      own = Keyword.take(sub_opts, @provider_keys)
+
+      Keyword.update!(sub_opts, :assigns, fn assigns ->
+        inherited = Map.get(assigns, :spawn_agent_opts) || []
+        kept = Keyword.drop(inherited, @provider_keys)
+        Map.put(assigns, :spawn_agent_opts, own ++ kept)
+      end)
+    else
+      sub_opts
     end
   end
 

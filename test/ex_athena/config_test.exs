@@ -141,6 +141,29 @@ defmodule ExAthena.ConfigTest do
 
       assert Keyword.get(opts, :base_url) == "http://example.test"
     end
+
+    test "a local call never picks up a cloud provider's address, key or options" do
+      Application.put_env(:ex_athena, :openai,
+        base_url: "https://cloud.test/v1",
+        api_key: "cloud-key",
+        provider_opts: [base_url: "https://cloud.test/v1"]
+      )
+
+      on_exit(fn -> Application.delete_env(:ex_athena, :openai) end)
+
+      for {provider, address} <- [
+            ollama: "http://localhost:11434",
+            llamacpp: "http://localhost:8080",
+            exo: "http://localhost:52415"
+          ] do
+        {module, call_opts} = Config.pop_provider!(provider: provider)
+        opts = Config.provider_opts(module, call_opts)
+
+        assert opts[:base_url] == address
+        refute Keyword.has_key?(opts, :api_key)
+        refute Keyword.has_key?(opts, :provider_opts)
+      end
+    end
   end
 
   describe "provider_module/1" do
