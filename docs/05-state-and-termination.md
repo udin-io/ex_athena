@@ -136,7 +136,7 @@ stateDiagram-v2
 | `:stop` | `:success` | Model returned text with no tool calls. | [`react.ex:98`](../lib/ex_athena/modes/react.ex#L98) |
 | `:submitted` | `:success` | Model called the `finish` tool to declare completion; `Result.deliverable` carries its payload, and `{:submitted, deliverable}` is emitted just before `{:done, result}`. | finish tool `{:halt, {:submitted, d}}`, remapped in [`to_result/2`](../lib/ex_athena/loop.ex#L457) |
 | `:error_max_turns` | `:capacity` | `iterations >= max_iterations`. | [`loop.ex:125`](../lib/ex_athena/loop.ex#L125) |
-| `:error_max_budget_usd` | `:capacity` | `Budget.exceeded?` for `max_budget_usd`. | [`loop.ex:133`](../lib/ex_athena/loop.ex#L133) |
+| `:error_max_budget_usd` | `:capacity` | The run and its sub-agents together reached `max_budget_usd`. | [`loop.ex:133`](../lib/ex_athena/loop.ex#L133) |
 | `:error_max_structured_output_retries` | `:capacity` | Structured extraction repair budget exhausted. | `Structured` |
 | `:error_consecutive_mistakes` | `:capacity` | `consecutive_mistakes >= max`. | [`loop.ex:129`](../lib/ex_athena/loop.ex#L129) |
 | `:error_no_progress` | `:capacity` | `unproductive_iterations >= max` with guard > 0. Carries `no_progress_snapshot`. | [`loop.ex:140`](../lib/ex_athena/loop.ex#L140) |
@@ -211,8 +211,9 @@ classDiagram
 
 Built in [`Loop.to_result/2`](../lib/ex_athena/loop.ex#L422). The text is the last assistant message's content ([`extract_final_text/1`](../lib/ex_athena/loop.ex#L479)).
 
-Two fields deserve a callout:
+Three fields deserve a callout:
 
+- `usage` and `cost_usd` — the total of the run and all its sub-agents. See [Agents](13-agents-and-subagents.md#what-a-run-and-its-sub-agents-spend-together).
 - `deliverable` — populated only on `:submitted`: the payload the model passed to the `finish` tool.
 - `session_id` — the **provider-side** conversation id when the provider keeps server-side session state (today only the Claude Code CLI, via `Response.session_id`). Hosts feed it back as `resume:` on the next `run/2` so the provider continues that conversation instead of starting fresh. `nil` for stateless providers; distinct from the loop's own `State.session_id`.
 

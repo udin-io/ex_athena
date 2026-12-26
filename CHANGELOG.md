@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- **`Result.cost_usd` and `Result.usage` now include every sub-agent**
+  ([#385](https://github.com/udin-io/ex_athena/issues/385)). They used to hold
+  the run's own model calls only. The `[:ex_athena, :loop, :stop]` event and the
+  totals in the chat and the web UI change with them. If your code adds the
+  `cost_usd` of each `spawn_agent` result to the run's cost, remove that step,
+  or it counts sub-agents twice. The same holds if your own mode or compactor
+  starts a run with the parent's `assigns` and adds its usage to
+  `state.budget`.
+
+  A run with sub-agents and a `max_budget_usd` or `max_input_tokens` can now
+  stop sooner than before. Raise the limit if you had set it for the main agent
+  alone.
+
+- **The web UI shows each agent's own cost on its card**, next to its own tokens.
+  The run's total is under the reply.
+
+### Fixed
+
+- **A run's cost limit counts what its sub-agents spend**
+  ([#385](https://github.com/udin-io/ex_athena/issues/385)). With
+  `max_budget_usd: 1.0`, a run that spent $0.40 and started a sub-agent that
+  spent $0.90 went on. It now stops with `:error_max_budget_usd`.
+
+  Each model call counts once for every run above it, also when the sub-agent
+  fails, runs out of time or starts sub-agents of its own. A sub-agent can spend
+  no more than its parent has left, whatever limit its own options name.
+  Sub-agents that run side by side share what is left. A model without a known
+  price still adds no cost, so set `max_input_tokens` to limit it.
+
+- **`max_input_tokens` had the same gap** and now counts sub-agents too.
+
+- **The model calls that `read_summary`, `web_fetch` and the report summariser
+  make now count** towards the run that asked for them. At the limit,
+  `read_summary` no longer asks the model.
+
+- **A result no longer leaves out a call whose answer was thrown away**, such as
+  an empty summary made to shorten a long chat.
+
+- **A run that stops with steps open on its to-do list ends as it is when no
+  turn is left.** It used to get one more turn, which made a finished run end
+  with a limit error.
+
 ## v0.22.3 — Installs without Phoenix
 
 ### Fixed

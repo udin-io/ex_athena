@@ -39,6 +39,7 @@ defmodule ExAthena.Tools.WebFetch do
 
   @behaviour ExAthena.Tool
 
+  alias ExAthena.Agents.Spend
   alias ExAthena.Tuning
 
   @default_timeout 10_000
@@ -171,6 +172,8 @@ defmodule ExAthena.Tools.WebFetch do
             memory: false,
             conclusions: false,
             max_iterations: 1,
+            # Only the meters, so the call counts against the run's limits.
+            assigns: Spend.carry(ctx.assigns),
             timeout_ms:
               Tuning.get(:web_access, :fetch_summarize_timeout_ms, @summarize_timeout_ms)
           )

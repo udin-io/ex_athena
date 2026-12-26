@@ -19,12 +19,13 @@ defmodule ExAthena.Result do
       `:error_halted`; `nil` otherwise.
     * `:iterations` — number of completed loop iterations.
     * `:tool_calls_made` — total tool calls executed across all iterations.
-    * `:usage` — aggregated token usage `%{input_tokens:, output_tokens:,
-      total_tokens:}` or nil if the provider didn't report. Providers that
+    * `:usage` — token usage of the run and all its sub-agents,
+      `%{input_tokens:, output_tokens:, total_tokens:}`, or nil if the provider didn't report. Providers that
       report hidden-reasoning spend add `reasoning_tokens:` (a subset of
       `output_tokens` on OpenAI-style accounting), which supports
       diagnosing `:error_thinking_starved` terminations.
-    * `:cost_usd` — aggregated cost in USD, nil if unknown.
+    * `:cost_usd` — cost in USD of the run and all its sub-agents. It holds the
+      known costs only, and is nil when no cost is known.
     * `:duration_ms` — wall-clock time from `ExAthena.run/2` entry to
       termination.
     * `:model` — the model identifier as reported by the provider.

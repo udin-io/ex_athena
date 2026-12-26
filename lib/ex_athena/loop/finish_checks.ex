@@ -21,6 +21,7 @@ defmodule ExAthena.Loop.FinishChecks do
   drop the note but not the flag.
   """
 
+  alias ExAthena.Agents.Spend
   alias ExAthena.Loop.{Events, State}
   alias ExAthena.Provenance
   alias ExAthena.Tools.Bash
@@ -123,11 +124,15 @@ defmodule ExAthena.Loop.FinishChecks do
 
   # A nudge spends one more turn. When the run has none left, the nudge would
   # turn a clean stop into `:error_max_turns` (or a budget stop), so the run
-  # ends as it stands instead.
-  defp turn_left?(%State{} = s) do
+  # ends as it stands instead. Sub-agents of this same turn are in the meters
+  # and not yet in the budget.
+  @doc "Whether the run may take one more turn, by its own limits."
+  @spec turn_left?(State.t()) :: boolean()
+  def turn_left?(%State{} = s) do
     not (is_integer(s.max_iterations) and s.iterations + 1 >= s.max_iterations) and
       not ExAthena.Budget.exceeded?(s.budget, s.max_budget_usd) and
-      not ExAthena.Budget.input_exceeded?(s.budget, s.max_input_tokens)
+      not ExAthena.Budget.input_exceeded?(s.budget, s.max_input_tokens) and
+      not Spend.limit_reached?(s.ctx.assigns)
   end
 
   # In the read-only phase nothing could have changed, and without `bash` or

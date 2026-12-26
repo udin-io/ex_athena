@@ -163,7 +163,13 @@ defmodule ExAthena.Orchestrator.AgentInfo do
       output_tokens: info.usage.output_tokens + (usage[:output_tokens] || 0)
     }
 
-    %{info | usage: folded}
+    cost = ExAthena.Budget.cost(usage)
+
+    %{
+      info
+      | usage: folded,
+        cost_usd: if(cost, do: (info.cost_usd || 0) + cost, else: info.cost_usd)
+    }
   end
 
   def apply_event(info, {:conclusion, %{text: text} = entry}) do
@@ -218,7 +224,6 @@ defmodule ExAthena.Orchestrator.AgentInfo do
       | status: status,
         todos: todos,
         current_action: nil,
-        cost_usd: result.cost_usd || info.cost_usd,
         finished_at: System.system_time(:millisecond)
     }
   end

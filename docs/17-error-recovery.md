@@ -30,7 +30,7 @@ Code: `Loop.Terminations.category(result.finish_reason)`. Source: [`lib/ex_athen
 |---|---|---|---|
 | `:stop` | `:success` | Model returned text with no tool calls. | Use `Result.text`. Done. |
 | `:error_max_turns` | `:capacity` | Iteration cap reached. | Either bump `max_iterations` (if you trust the task is genuinely large) **or** split the prompt **or** add a reminder hook that nudges the model to wrap up sooner. |
-| `:error_max_budget_usd` | `:capacity` | Cost ceiling tripped. | Raise `max_budget_usd` if intentional; otherwise treat as "too expensive" and decline. Inspect `Result.cost_usd`. |
+| `:error_max_budget_usd` | `:capacity` | The run and its sub-agents together reached the cost ceiling. | Raise `max_budget_usd` if intentional; otherwise treat as "too expensive" and decline. Inspect `Result.cost_usd`. |
 | `:error_max_structured_output_retries` | `:capacity` | Repair budget exhausted on structured extraction. | Simplify the schema, raise `max_repairs`, or upgrade the model. Inspect `Result.error_diagnostic`. |
 | `:error_consecutive_mistakes` | `:capacity` | Mistake counter threshold hit (3 consecutive errors by default). | Surface — the model is stuck. The repeated `is_error: true` tool_results are in `Result.messages`; inspect for remediation. Consider retrying read only (`phase: :plan`), so the model plans before it acts. |
 | `:error_no_progress` | `:capacity` | Loop detected identical tool fingerprint + no new assistant text across N iterations. | Take `Result.no_progress_snapshot`, summarise the stuck state, prompt the user for next step. Don't blindly retry — you'll loop again. |

@@ -40,8 +40,8 @@ defmodule ExAthena.Web.Settings do
           type: :integer,
           min: 0,
           help:
-            "Stop the top-level run once it has consumed this many input tokens. " <>
-              "0 disables (the default). Workers have their own ceiling under Workers."
+            "Stop the run once it and its workers have used this many input tokens together. " <>
+              "0 disables (the default). You can set a lower ceiling for one worker under Workers."
         },
         %{
           key: :wrap_up_at_percent,
@@ -207,7 +207,7 @@ defmodule ExAthena.Web.Settings do
           type: :integer,
           min: 0,
           help:
-            "Stop a worker once it has consumed this many input tokens in total; it hands " <>
+            "Stop a worker once it and its own workers have used this many input tokens; it hands " <>
               "back what it learned. 0 (the default) sets no limit: a worker then ends on " <>
               "its turn limit or its time budget."
         },
