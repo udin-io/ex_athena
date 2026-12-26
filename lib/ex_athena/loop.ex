@@ -64,9 +64,12 @@ defmodule ExAthena.Loop do
       Trips `:error_no_progress` before `:error_max_turns` fires. Pass
       `0` to disable the guard.
     * `:max_budget_usd` — optional float. Trips
-      `:error_max_budget_usd` when cumulative cost crosses it.
+      `:error_max_budget_usd` when the cost of the run and its sub-agents
+      together reaches it. A model without a known price adds no cost (see
+      `ExAthena.Agents.Spend`).
     * `:max_input_tokens` — optional integer. Trips
-      `:error_max_input_tokens` when cumulative INPUT tokens cross it.
+      `:error_max_input_tokens` when the INPUT tokens of the run and its
+      sub-agents together reach it.
       Defaults to `config :ex_athena, :loop, max_input_tokens:` (0 =
       uncapped). The cost cap is inert on a local provider, where every call
       is free; this is the rail that bites there.
@@ -126,6 +129,7 @@ defmodule ExAthena.Loop do
     Tuning
   }
 
+  alias ExAthena.Agents.Spend
   alias ExAthena.Loop.{Events, Mode, State, Terminations}
   alias ExAthena.Lsp.ImplicitDiagnostics
   alias ExAthena.Messages.Message
@@ -167,6 +171,8 @@ defmodule ExAthena.Loop do
   # ── Loop body ─────────────────────────────────────────────────────
 
   defp loop(%State{} = state) do
+    state = settle_spend(state)
+
     cond do
       reason = Map.get(state.meta, :early_halt) ->
         state
@@ -183,11 +189,11 @@ defmodule ExAthena.Loop do
         state
         |> set_finish_reason(:error_consecutive_mistakes)
 
-      Budget.exceeded?(state.budget, state.max_budget_usd) ->
+      cost_limit_reached?(state) ->
         state
         |> set_finish_reason(:error_max_budget_usd)
 
-      Budget.input_exceeded?(state.budget, state.max_input_tokens) ->
+      input_limit_reached?(state) ->
         state
         |> set_finish_reason(:error_max_input_tokens)
 
@@ -213,6 +219,21 @@ defmodule ExAthena.Loop do
             |> set_finish_reason(:error_compaction_failed)
         end
     end
+  end
+
+  # What sub-agents and tools spent since the last check joins the budget here,
+  # so the checks below and the `Result` cover the whole tree.
+  defp settle_spend(%State{} = state),
+    do: %{state | budget: Spend.settle(state.ctx.assigns, state.budget)}
+
+  defp cost_limit_reached?(%State{} = state) do
+    Budget.exceeded?(state.budget, state.max_budget_usd) or
+      Spend.cost_reached?(state.ctx.assigns)
+  end
+
+  defp input_limit_reached?(%State{} = state) do
+    Budget.input_exceeded?(state.budget, state.max_input_tokens) or
+      Spend.input_reached?(state.ctx.assigns)
   end
 
   defp iterate(%State{} = state) do
@@ -737,6 +758,7 @@ defmodule ExAthena.Loop do
   defp to_result({:error, _} = err, _), do: err
 
   defp to_result(%State{} = state, started_at) do
+    state = settle_spend(state)
     raw_finish_reason = state.meta[:finish_reason] || :stop
 
     # `finish` names the argument its payload came from; a `{:submitted, d}`
@@ -851,6 +873,13 @@ defmodule ExAthena.Loop do
     session_id = Keyword.get(opts, :session_id) || generate_session_id()
     parent_session_id = Keyword.get(opts, :parent_session_id)
 
+    max_budget_usd = Keyword.get(opts, :max_budget_usd)
+
+    # 0 = uncapped, so a top-level run is unchanged unless configured.
+    # Workers get their own default from SpawnAgent; see config/config.exs.
+    max_input_tokens =
+      Keyword.get(opts, :max_input_tokens, Tuning.get(:loop, :max_input_tokens, 0))
+
     tool_specs = opts |> Tools.resolve() |> normalize_tool_list()
 
     with :ok <- validate_tools(tool_specs),
@@ -951,6 +980,7 @@ defmodule ExAthena.Loop do
         # every branch its own allowance and cap nothing.
         |> ExAthena.Agents.Quota.install()
         |> ExAthena.Agents.RunFolder.install()
+        |> Spend.install(max_budget_usd, max_input_tokens)
         |> wire_coordinator(coordinator)
         |> maybe_put_subagent_suffix(Keyword.get(opts, :subagent_prompt_suffix))
         |> put_helper_rails()
@@ -1011,11 +1041,8 @@ defmodule ExAthena.Loop do
             :max_unproductive_iterations,
             @default_max_unproductive_iterations
           ),
-        max_budget_usd: Keyword.get(opts, :max_budget_usd),
-        # 0 = uncapped, so a top-level run is unchanged unless configured.
-        # Workers get their own default from SpawnAgent; see config/config.exs.
-        max_input_tokens:
-          Keyword.get(opts, :max_input_tokens, Tuning.get(:loop, :max_input_tokens, 0)),
+        max_budget_usd: max_budget_usd,
+        max_input_tokens: max_input_tokens,
         tool_timeout_ms: budget_opt(opts, :tool_timeout_ms, @default_tool_timeout_ms),
         max_concurrency: budget_opt(opts, :max_concurrency, @default_max_concurrency),
         mode: mode,

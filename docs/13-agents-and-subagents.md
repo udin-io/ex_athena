@@ -56,9 +56,29 @@ A worker ends on the first limit it meets. All four are `config :ex_athena, :age
 - `timeout_ms`: working time, 30 minutes by default.
 - `max_iterations`: the floor on the turns a model may ask for, 50 by default.
 - `max_requested_iterations`: the most turns a model may ask for through `spawn_agent`, 200 by default, 0 for no ceiling. A host's own `max_iterations` in `spawn_agent_opts` is not a model request and keeps its value.
-- `max_input_tokens`: total input tokens, 0 (off) by default.
+- `max_input_tokens`: total input tokens of the worker and its own sub-agents, 0 (off) by default.
 
 A top-level run with `max_iterations: :infinity` has no turn limit, and this ceiling does not apply to it.
+
+### What a run and its sub-agents spend together
+
+`max_budget_usd` and `max_input_tokens` limit a run with all its sub-agents, at every depth. `Result.cost_usd` and `Result.usage` are the total of all of them.
+
+```elixir
+# The run spends $0.40 and its sub-agent $0.90.
+{:ok, result} = ExAthena.run(prompt, max_budget_usd: 1.0)
+result.finish_reason # => :error_max_budget_usd
+result.cost_usd      # => 1.3
+```
+
+- **Each model call counts once, when it returns.** A sub-agent that fails, crashes or runs out of time has already been counted. A provider reports a call's cost only at its end, so a call that is cut off is not counted. A custom mode that calls the provider without `ExAthena.Loop.Inference` is counted between its turns.
+- **A sub-agent can spend what its parent has left, and no more.** It stops before its next turn once the parent reaches its limit. A higher `max_budget_usd` in `spawn_agent_opts` does not change that, and neither does anything a model or a tool writes.
+- **Sub-agents that run side by side share what is left.** `spawn_agent` runs one at a time, but a host's own tool can start several. No part is set aside for one of them. A turn that has started still ends, so a run can pass its limit by the calls of the turns then under way.
+- **A call without a known price adds no cost.** Its tokens count. `cost_usd` then holds the known costs only, and it is `nil` when no cost is known. Set `max_input_tokens` to limit a model without a price.
+- **`spawn_agent` waits for its sub-agent**, so none runs on after its parent. If a host's own tool leaves one running, the result shows what was counted when the run ended.
+- The calls that `read_summary`, `web_fetch` and the report summariser make count too. A host's own tool that starts a run passes `assigns: ExAthena.Agents.Spend.carry(ctx.assigns)` to have it counted.
+
+`max_iterations` counts the turns of one run only. A sub-agent's working time already ends with its parent's.
 
 ---
 
@@ -350,10 +370,10 @@ back. The parent stays in `:accept_edits` and applies the edits.
   *not* inherited: subagents shouldn't be implicitly bound to parent-specific
   side effects (Stop/SessionEnd hooks often assume parent context). Pass a hooks
   table via `spawn_agent_opts[:hooks]` to opt in explicitly.
-- **Budget accounting**: the subagent's `usage` and `cost_usd` accrue against
-  the parent? No — they're separate `Result`s. The parent sees the subagent's
-  cost in the `ui_payload` returned by SpawnAgent. Tally externally if you want
-  a top-level number.
+- **Budget accounting**: a parent's `usage` and `cost_usd` already include its
+  sub-agents (see "What a run and its sub-agents spend together"). The
+  `cost_usd` in SpawnAgent's `ui_payload` is that sub-agent's share, with its
+  own sub-agents. Do not add it to the parent's cost.
 - **Cleanup is best-effort**: `WorktreeSweeper` is a GenServer that purges stale
   worktrees (no associated session, older than threshold). Don't rely on
   `SpawnAgent.cleanup` alone — crashes leave worktrees that the sweeper picks

@@ -22,6 +22,7 @@ defmodule ExAthena.Tools.ReadSummary do
 
   @behaviour ExAthena.Tool
 
+  alias ExAthena.Agents.Spend
   alias ExAthena.ToolContext
   alias ExAthena.Tuning
 
@@ -64,19 +65,28 @@ defmodule ExAthena.Tools.ReadSummary do
         {:error, "path is required"}
 
       trimmed ->
-        with {:ok, resolved} <- ToolContext.resolve_path(ctx, trimmed),
+        with :ok <- check_limit(ctx),
+             {:ok, resolved} <- ToolContext.resolve_path(ctx, trimmed),
              {:ok, content} <- File.read(resolved) do
           provider_opts =
             ctx.assigns
             |> Map.get(:spawn_agent_opts, [])
             |> Keyword.take([:provider, :model, :api_key, :base_url])
 
-          summarize(resolved, content, provider_opts)
+          summarize(resolved, content, provider_opts, ctx)
         end
     end
   end
 
   def execute(_args, _ctx), do: {:error, "path is required"}
+
+  # The loop checks its limits between turns, and one turn can ask for many
+  # summaries.
+  defp check_limit(ctx) do
+    if Spend.limit_reached?(ctx.assigns),
+      do: {:error, :uncounted, "no summary: this run has reached its spending limit"},
+      else: :ok
+  end
 
   # 0 (the default), or anything that is not a positive number, waits without
   # limit, so a bad setting cannot bring the 5 s default back.
@@ -87,7 +97,7 @@ defmodule ExAthena.Tools.ReadSummary do
     end
   end
 
-  defp summarize(path, content, provider_opts) do
+  defp summarize(path, content, provider_opts, ctx) do
     truncated =
       String.slice(content, 0, Tuning.get(:tools, :read_summary_input_bytes, @max_input_bytes))
 
@@ -120,7 +130,11 @@ defmodule ExAthena.Tools.ReadSummary do
         queue_timeout: queue_wait()
       ] ++ provider_opts
 
-    case ExAthena.query(prompt, opts) do
+    reply = ExAthena.query(prompt, opts)
+
+    with {:ok, %{usage: usage}} <- reply, do: Spend.record_tool_call(ctx.assigns, usage)
+
+    case reply do
       {:ok, %{text: text}} when is_binary(text) and text != "" ->
         {:ok, "[Summary: #{path}]\n#{String.trim(text)}"}
 

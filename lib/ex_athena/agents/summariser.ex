@@ -49,7 +49,7 @@ defmodule ExAthena.Agents.Summariser do
   would hand the parent nothing and look like success.
   """
 
-  alias ExAthena.Agents.Transcript
+  alias ExAthena.Agents.{Spend, Transcript}
   alias ExAthena.Tuning
 
   # Enough transcript for one pass on a small local model (~6k tokens), which is
@@ -77,7 +77,8 @@ defmodule ExAthena.Agents.Summariser do
 
   # Everything the summariser needs to reach the same backend as the worker —
   # and nothing else. Tools, assigns, hooks, deadlines, todos and the parent
-  # session are all deliberately absent: this list is the tool ceiling.
+  # session are all deliberately absent: this list is the tool ceiling. The one
+  # thing kept from assigns is the spend meters, in `ask/3`.
   @carried_opts [:provider, :model, :base_url, :api_key, :mock, :mock_events]
 
   @chunk_prompt """
@@ -300,7 +301,9 @@ defmodule ExAthena.Agents.Summariser do
         system_prompt: system_prompt,
         # One turn. With no tools there is nothing to iterate on, and a cap of
         # one means a chatty model cannot turn a summary into a conversation.
-        max_iterations: 1
+        max_iterations: 1,
+        # Only the meters: the parent pays for the report it asked for.
+        assigns: Spend.carry(worker_opts[:assigns])
       )
 
     case ExAthena.Loop.run(body, opts) do

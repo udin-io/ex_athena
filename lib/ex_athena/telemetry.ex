@@ -12,7 +12,8 @@ defmodule ExAthena.Telemetry do
     * `[:ex_athena, :loop, :start]` — a `Loop.run/2` began.
     * `[:ex_athena, :loop, :stop]` — the loop terminated. Measurements
       include `:duration_ms`, `:iterations`, `:tool_calls_made`,
-      `:cost_usd`. Metadata includes the full `%Result{}`.
+      `:cost_usd`. Metadata includes the full `%Result{}`. A sub-agent's loop
+      emits its own event, and its parent's cost already includes it.
     * `[:ex_athena, :loop, :exception]` — an unhandled error bubbled out.
     * `[:ex_athena, :chat, :start]` — a single provider call began.
     * `[:ex_athena, :chat, :stop]` — the provider call returned.

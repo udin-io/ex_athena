@@ -85,7 +85,7 @@ sequenceDiagram
 
 `Request`, `Response`, `Streaming.Event`, and `Error` are the canonical types ([`lib/ex_athena/request.ex`](../lib/ex_athena/request.ex), [`response.ex`](../lib/ex_athena/response.ex), [`streaming.ex`](../lib/ex_athena/streaming.ex), [`error.ex`](../lib/ex_athena/error.ex)).
 
-A `Response` carries `text`, `tool_calls`, `usage`, `cost_usd`, `finish_reason`, `model`, `provider`. Streaming `Event`s flow as deltas while accumulating into the same final `Response`.
+A `Response` carries `text`, `tool_calls`, `usage`, `finish_reason`, `model`, `provider`. Streaming `Event`s flow as deltas while accumulating into the same final `Response`.
 
 ---
 
@@ -329,7 +329,7 @@ forms.
 - **One Provider = one wire format**: don't multiplex inside a single Provider module. Instead, make multiple modules or use ReqLLM's backend opt.
 - **Capabilities are static**: declared at compile time. If you need dynamic capability detection (newer model, new feature flag), put the probe behind `:provider_opts` and let the consumer override capabilities.
 - **Stream events must accumulate**: a provider's `stream/3` MUST emit deltas AND return a complete `Response` at the end — never just deltas. The Loop relies on the final `Response` to compute usage + cost.
-- **Cost calculation**: providers fill `Response.cost_usd` when known. Where it's not (Ollama, llama.cpp), the field is `nil` and `Budget` skips cost accounting — only the iteration cap and explicit token usage will gate the loop.
+- **Cost calculation**: providers put the cost in `Response.usage` (`total_cost`, or `input_cost` and `output_cost`) when known. Where it's not (Ollama, llama.cpp), `Budget` skips cost accounting — only the iteration cap and explicit token usage will gate the loop. In a run where some calls have a cost and others do not, `Result.cost_usd` is the sum of the known costs.
 - **`:mock` is privileged in tests only**: don't ship code that requires `:mock` in production paths. The Mock module is a behaviour-conformant test double; using it elsewhere is a smell.
 - **Don't reach into `Loop.State` from a Provider**: the Loop calls `Provider.query/2` with a `Request` struct that's already assembled. Providers should treat `Request` as the boundary.
 

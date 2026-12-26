@@ -99,6 +99,17 @@ defmodule ExAthena.Orchestrator.AgentInfoTest do
 
       assert info.usage == %{input_tokens: 17, output_tokens: 8}
     end
+
+    test "the cost is the agent's own, without the sub-agents its result includes" do
+      info =
+        new()
+        |> AgentInfo.apply_event({:usage, %{input_tokens: 10, total_cost: 0.1}})
+        |> AgentInfo.apply_event({:usage, %{input_tokens: 10, total_cost: 0.2}})
+        |> AgentInfo.apply_event({:usage, %{input_tokens: 10}})
+        |> AgentInfo.apply_event({:done, %ExAthena.Result{cost_usd: 0.9, finish_reason: :stop}})
+
+      assert_in_delta info.cost_usd, 0.3, 1.0e-9
+    end
   end
 
   describe "apply_event/2 — status machine" do

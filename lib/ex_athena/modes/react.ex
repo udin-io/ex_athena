@@ -251,7 +251,7 @@ defmodule ExAthena.Modes.ReAct do
       not (halted.meta[:finish_reason] == :stop or FinishChecks.submitted?(halted)) ->
         :pass
 
-      open_steps_nudged?(halted) ->
+      open_steps_nudged?(halted) or not FinishChecks.turn_left?(halted) ->
         :pass
 
       true ->

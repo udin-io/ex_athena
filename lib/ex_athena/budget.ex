@@ -5,7 +5,12 @@ defmodule ExAthena.Budget do
   Aggregates `Usage` (input/output/total tokens) across loop iterations and
   computes cost in USD from provider metadata. A run can be capped by
   `:max_budget_usd`; the loop tests `Budget.exceeded?/2` before each
-  iteration and trips `:error_max_budget_usd` when the cap is hit.
+  iteration and trips `:error_max_budget_usd` when the cap is hit. The loop
+  adds what the run's sub-agents spent before each check (see
+  `ExAthena.Agents.Spend`).
+
+  A call whose cost the provider does not report adds nothing to `cost_usd`,
+  which then holds the known costs only. It is `nil` when no cost is known.
 
   ## Shape
 
@@ -99,6 +104,31 @@ defmodule ExAthena.Budget do
   end
 
   def input_exceeded?(_budget, _cap), do: false
+
+  @doc """
+  The cost in USD that a provider put in a call's usage, or nil when it gave none.
+  """
+  @spec cost(map() | nil) :: number() | nil
+  def cost(usage) when is_map(usage) do
+    # req_llm uses :total_cost (in USD). Some providers may emit
+    # input_cost/output_cost split with no total — sum them on the fly.
+    cond do
+      cost = Map.get(usage, :total_cost) ->
+        cost
+
+      cost = Map.get(usage, "total_cost") ->
+        cost
+
+      ic = Map.get(usage, :input_cost) || Map.get(usage, "input_cost") ->
+        oc = Map.get(usage, :output_cost) || Map.get(usage, "output_cost") || 0
+        ic + oc
+
+      true ->
+        nil
+    end
+  end
+
+  def cost(_), do: nil
 
   @doc "Wall-clock milliseconds since budget was opened."
   @spec duration_ms(t()) :: non_neg_integer()

@@ -18,7 +18,9 @@ defmodule ExAthena.Loop.Inference do
       `:compaction_summary`) so metering hosts can attribute cost.
     * **Budget accounting** — usage and cost fold into `state.budget` with
       full cost extraction (`total_cost`, or `input_cost`/`output_cost`
-      summed on the fly), and a `{:usage, usage}` loop event is emitted.
+      summed on the fly), and a `{:usage, usage}` loop event is emitted. The
+      same amounts count against the limits of every run above this one
+      (see `ExAthena.Agents.Spend`).
 
   ## Starvation policy (`:starvation` — required)
 
@@ -45,7 +47,7 @@ defmodule ExAthena.Loop.Inference do
   """
 
   alias ExAthena.{Budget, Telemetry}
-  alias ExAthena.Agents.Deadline
+  alias ExAthena.Agents.{Deadline, Spend}
   alias ExAthena.Loop.{Events, State}
 
   @type option ::
@@ -279,8 +281,9 @@ defmodule ExAthena.Loop.Inference do
 
   defp fold_usage(state, response) do
     budget = state.budget || Budget.new()
-    cost = extract_cost(response.usage)
+    cost = Budget.cost(response.usage)
     new_budget = Budget.add(budget, response.usage, cost)
+    Spend.record(state.ctx && state.ctx.assigns, response.usage, cost)
 
     if response.usage do
       Events.emit(state.on_event, {:usage, response.usage})
@@ -288,27 +291,4 @@ defmodule ExAthena.Loop.Inference do
 
     %{state | budget: new_budget}
   end
-
-  defp extract_cost(nil), do: nil
-
-  defp extract_cost(usage) when is_map(usage) do
-    # req_llm uses :total_cost (in USD). Some providers may emit
-    # input_cost/output_cost split with no total — sum them on the fly.
-    cond do
-      cost = Map.get(usage, :total_cost) ->
-        cost
-
-      cost = Map.get(usage, "total_cost") ->
-        cost
-
-      ic = Map.get(usage, :input_cost) || Map.get(usage, "input_cost") ->
-        oc = Map.get(usage, :output_cost) || Map.get(usage, "output_cost") || 0
-        ic + oc
-
-      true ->
-        nil
-    end
-  end
-
-  defp extract_cost(_), do: nil
 end

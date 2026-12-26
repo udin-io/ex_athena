@@ -186,7 +186,8 @@ isolation state — `:worktree_kept`, `:worktree_removed`,
 ```
 
 Hosts watching the loop's `:tool_ui` event get this on every spawn
-completion — useful for rendering "subagent ran for 8.2s, kept worktree
+completion (`cost_usd` is the sub-agent's share, and the parent's
+`Result.cost_usd` already includes it) — useful for rendering "subagent ran for 8.2s, kept worktree
 at /path" cards in a TUI or LiveView UI.
 
 ## Worked examples
