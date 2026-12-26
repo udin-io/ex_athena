@@ -147,9 +147,6 @@ is in [`Agents.load!/2`](../lib/ex_athena/agents.ex).
 | `model` | Provider model override (defaults to parent's). |
 | `provider` | Override the provider altogether. |
 | `isolation` | `:in_process` (default) or `:worktree`. |
-| `max_iterations` | Per-subagent cap. |
-| `max_budget_usd` | Per-subagent budget. |
-| `disallowed_tools`, `allowed_tools` | Per-subagent permission lists. |
 
 ---
 
