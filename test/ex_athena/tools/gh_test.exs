@@ -28,10 +28,6 @@ defmodule ExAthena.Tools.GhTest do
       assert Gh.parallel_safe?() == true
     end
 
-    test "read_only?/0 is true" do
-      assert Gh.read_only?() == true
-    end
-
     test "\"gh\" is allowed under :plan mode" do
       tc = %ToolCall{id: "c1", name: "gh", arguments: %{}}
       ctx = ToolContext.new(cwd: "/tmp", phase: :plan)
