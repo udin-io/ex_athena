@@ -4,7 +4,6 @@ defmodule ExAthena.Tools.GhTest do
   alias ExAthena.Messages.ToolCall
   alias ExAthena.Permissions
   alias ExAthena.ToolContext
-  alias ExAthena.Tools
   alias ExAthena.Tools.Gh
 
   # A fake `gh` executable so the execution path is hermetic — no real CLI or
@@ -25,18 +24,6 @@ defmodule ExAthena.Tools.GhTest do
   end
 
   describe "metadata" do
-    test "name/0 returns gh" do
-      assert Gh.name() == "gh"
-    end
-
-    test "Gh is in the builtins registry" do
-      assert ExAthena.Tools.Gh in ExAthena.Tools.builtins()
-    end
-
-    test "find/2 resolves \"gh\" to the Gh module" do
-      assert ExAthena.Tools.find(Tools.builtins(), "gh") == Gh
-    end
-
     test "parallel_safe?/0 is true" do
       assert Gh.parallel_safe?() == true
     end

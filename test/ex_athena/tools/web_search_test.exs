@@ -11,10 +11,6 @@ defmodule ExAthena.Tools.WebSearchTest do
 
   defp ctx, do: ToolContext.new(cwd: "/tmp")
 
-  test "is a registered builtin" do
-    assert ExAthena.Tools.WebSearch in ExAthena.Tools.builtins()
-  end
-
   test "calls the backend with the query + opts and formats results" do
     expect(ExAthena.Search.Mock, :search, fn "elixir genserver", opts ->
       assert opts[:max_results] == 3

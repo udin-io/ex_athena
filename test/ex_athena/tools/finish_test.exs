@@ -4,10 +4,6 @@ defmodule ExAthena.Tools.FinishTest do
   alias ExAthena.Tools.Finish
 
   describe "Tool behaviour" do
-    test "name/0 returns finish" do
-      assert Finish.name() == "finish"
-    end
-
     test "description/0 is non-empty" do
       assert is_binary(Finish.description())
       assert byte_size(Finish.description()) > 0

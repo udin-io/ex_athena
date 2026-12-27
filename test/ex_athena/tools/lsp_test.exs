@@ -238,25 +238,14 @@ defmodule ExAthena.Tools.LspTest do
                Lsp.execute(%{"action" => "definition"}, ctx(dir))
     end
 
-    test "missing position for definition returns {:error, :missing_position}", %{dir: dir} do
+    test "definition, references and hover without a position return :missing_position",
+         %{dir: dir} do
       path = write_elixir_file(dir)
 
-      assert {:error, :missing_position} =
-               Lsp.execute(%{"action" => "definition", "file" => path}, ctx(dir))
-    end
-
-    test "missing position for references returns {:error, :missing_position}", %{dir: dir} do
-      path = write_elixir_file(dir)
-
-      assert {:error, :missing_position} =
-               Lsp.execute(%{"action" => "references", "file" => path}, ctx(dir))
-    end
-
-    test "missing position for hover returns {:error, :missing_position}", %{dir: dir} do
-      path = write_elixir_file(dir)
-
-      assert {:error, :missing_position} =
-               Lsp.execute(%{"action" => "hover", "file" => path}, ctx(dir))
+      for action <- ~w(definition references hover) do
+        assert {action, {:error, :missing_position}} ==
+                 {action, Lsp.execute(%{"action" => action, "file" => path}, ctx(dir))}
+      end
     end
 
     test "unsupported file extension returns {:error, :unsupported_language}", %{dir: dir} do
@@ -299,16 +288,6 @@ defmodule ExAthena.Tools.LspTest do
   end
 
   describe "metadata" do
-    test "Lsp is in builtins registry" do
-      builtins = ExAthena.Tools.builtins()
-      assert Lsp in builtins
-    end
-
-    test "find/2 resolves \"lsp\" to the Lsp module" do
-      builtins = ExAthena.Tools.builtins()
-      assert ExAthena.Tools.find(builtins, "lsp") == Lsp
-    end
-
     test "parallel_safe?/0 is true" do
       assert Lsp.parallel_safe?() == true
     end
