@@ -18,6 +18,7 @@ defmodule ExAthena.Tools.UsageRules do
 
   @behaviour ExAthena.Tool
 
+  alias ExAthena.ToolContext
   alias ExAthena.Tuning
 
   @max_chars 20_000
@@ -59,13 +60,13 @@ defmodule ExAthena.Tools.UsageRules do
     deps = Path.join(ctx.cwd || File.cwd!(), "deps")
 
     case Map.get(args, "package") do
-      pkg when is_binary(pkg) and pkg != "" -> read(deps, pkg)
-      _ -> {:ok, list(deps)}
+      pkg when is_binary(pkg) and pkg != "" -> read(deps, pkg, ctx)
+      _ -> {:ok, list(deps, ctx)}
     end
   end
 
-  defp list(deps) do
-    case available_rules(deps) do
+  defp list(deps, ctx) do
+    case available_rules(deps, ctx) do
       [] ->
         "No usage rules found under #{deps}. " <>
           "(No dependency ships usage-rules.md, or deps aren't fetched.)"
@@ -76,18 +77,29 @@ defmodule ExAthena.Tools.UsageRules do
     end
   end
 
-  defp read(deps, pkg) do
+  defp read(deps, pkg, ctx) do
     with {:ok, path} <- path_for(deps, pkg),
+         :ok <- inside_roots(path, ctx),
          {:ok, content} <- File.read(path) do
       {:ok, "# usage rules: #{pkg}\n\n" <> truncate(content)}
     else
       :error ->
         {:error, "invalid package name #{inspect(pkg)}"}
 
+      {:error, :outside_roots} ->
+        {:error, "the usage rules for #{inspect(pkg)} are outside the folders this run may touch"}
+
       {:error, _} ->
         {:error,
          "no usage rules for #{inspect(pkg)} — run usage_rules with no args to list what's available"}
     end
+  end
+
+  # A safe name can still be a symlink that leads out of the deps tree.
+  defp inside_roots(path, ctx) do
+    if not ToolContext.confined?(ctx) or ToolContext.within_roots?(path, ctx.allowed_roots),
+      do: :ok,
+      else: {:error, :outside_roots}
   end
 
   # `<pkg>` → deps/<pkg>/usage-rules.md; `<pkg>:<topic>` → nested topic file.
@@ -109,17 +121,19 @@ defmodule ExAthena.Tools.UsageRules do
 
   defp safe_name?(name), do: name =~ ~r/^[A-Za-z0-9_-]+$/
 
-  defp available_rules(deps) do
+  defp available_rules(deps, ctx) do
     main =
       deps
       |> Path.join("*/usage-rules.md")
       |> Path.wildcard()
+      |> Enum.filter(&(inside_roots(&1, ctx) == :ok))
       |> Enum.map(fn p -> p |> Path.dirname() |> Path.basename() end)
 
     nested =
       deps
       |> Path.join("*/usage-rules/*.md")
       |> Path.wildcard()
+      |> Enum.filter(&(inside_roots(&1, ctx) == :ok))
       |> Enum.map(fn p ->
         topic = Path.basename(p, ".md")
         pkg = p |> Path.dirname() |> Path.dirname() |> Path.basename()

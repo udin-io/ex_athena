@@ -93,6 +93,10 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   It no longer shows ripgrep's messages about ignore files, which quoted lines of
   an ignore file outside the folders.
 
+- **`usage_rules` no longer lists or reads a rules file outside a confined run's
+  folders.** A link in `deps` could lead there. If your confined runs use a
+  `deps` folder that is a link, add its target to `allowed_roots`.
+
 ## v0.22.3 — Installs without Phoenix
 
 ### Fixed
