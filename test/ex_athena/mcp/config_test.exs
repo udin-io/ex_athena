@@ -36,14 +36,7 @@ defmodule ExAthena.Mcp.ConfigTest do
       assert server.headers == %{"Authorization" => "Bearer tok"}
     end
 
-    test "normalizes string type value" do
-      raw = %{"s" => %{"type" => "local", "command" => ["echo"], "enabled" => true}}
-
-      assert {:ok, [server]} = Config.load(raw)
-      assert server.type == :local
-    end
-
-    test "normalizes string keys" do
+    test "normalizes string keys and string types" do
       raw = %{
         "s" => %{
           "type" => "remote",
@@ -55,6 +48,9 @@ defmodule ExAthena.Mcp.ConfigTest do
       assert {:ok, [server]} = Config.load(raw)
       assert server.type == :remote
       assert server.url == "https://example.com/mcp"
+
+      local = %{"s" => %{"type" => "local", "command" => ["echo"], "enabled" => true}}
+      assert {:ok, [%{type: :local}]} = Config.load(local)
     end
 
     test "normalizes environment key to env field" do
