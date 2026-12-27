@@ -4,52 +4,23 @@ defmodule ExAthena.Lsp.ServerRegistryTest do
   alias ExAthena.Lsp.ServerRegistry
 
   describe "language_for_path/1" do
-    test "detects elixir from .ex" do
-      assert ServerRegistry.language_for_path("lib/foo.ex") == :elixir
-    end
-
-    test "detects elixir from .exs" do
-      assert ServerRegistry.language_for_path("mix.exs") == :elixir
-    end
-
-    test "detects python from .py" do
-      assert ServerRegistry.language_for_path("app/main.py") == :python
-    end
-
-    test "detects python from .pyi" do
-      assert ServerRegistry.language_for_path("stubs/foo.pyi") == :python
-    end
-
-    test "detects rust from .rs" do
-      assert ServerRegistry.language_for_path("src/main.rs") == :rust
-    end
-
-    test "detects go from .go" do
-      assert ServerRegistry.language_for_path("cmd/main.go") == :go
-    end
-
-    test "detects typescript from .ts" do
-      assert ServerRegistry.language_for_path("src/index.ts") == :typescript
-    end
-
-    test "detects typescript from .tsx" do
-      assert ServerRegistry.language_for_path("src/App.tsx") == :typescript
-    end
-
-    test "detects typescript from .js" do
-      assert ServerRegistry.language_for_path("app.js") == :typescript
-    end
-
-    test "detects typescript from .jsx" do
-      assert ServerRegistry.language_for_path("App.jsx") == :typescript
-    end
-
-    test "detects typescript from .mjs" do
-      assert ServerRegistry.language_for_path("index.mjs") == :typescript
-    end
-
-    test "detects typescript from .cjs" do
-      assert ServerRegistry.language_for_path("index.cjs") == :typescript
+    test "detects the language from the extension" do
+      for {path, language} <- [
+            {"lib/foo.ex", :elixir},
+            {"mix.exs", :elixir},
+            {"app/main.py", :python},
+            {"stubs/foo.pyi", :python},
+            {"src/main.rs", :rust},
+            {"cmd/main.go", :go},
+            {"src/index.ts", :typescript},
+            {"src/App.tsx", :typescript},
+            {"app.js", :typescript},
+            {"App.jsx", :typescript},
+            {"index.mjs", :typescript},
+            {"index.cjs", :typescript}
+          ] do
+        assert {path, ServerRegistry.language_for_path(path)} == {path, language}
+      end
     end
 
     test "returns nil for unknown extension" do
