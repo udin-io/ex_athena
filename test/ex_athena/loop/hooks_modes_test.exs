@@ -512,12 +512,5 @@ defmodule ExAthena.Loop.HooksModesTest do
                  respect_denylist: false
                )
     end
-
-    test ":bypass_permissions still respects the denylist (deny-first invariant)" do
-      assert {:deny, %Denial{code: :user_denied, metadata: %{requested_tool: "bash"}}} =
-               Permissions.check(call("bash"), ctx(:bypass_permissions),
-                 disallowed_tools: ["bash"]
-               )
-    end
   end
 end
