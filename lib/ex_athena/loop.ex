@@ -865,7 +865,7 @@ defmodule ExAthena.Loop do
 
     {provider_mod, opts} = Config.pop_provider!(opts)
 
-    cwd = Keyword.get(opts, :cwd, File.cwd!())
+    cwd = resolve_cwd(opts)
     phase = Keyword.get(opts, :phase, :default)
     allowed_roots = resolve_allowed_roots(opts, cwd)
     assigns = Keyword.get(opts, :assigns, %{})
@@ -1238,6 +1238,18 @@ defmodule ExAthena.Loop do
     16
     |> :crypto.strong_rand_bytes()
     |> Base.url_encode64(padding: false)
+  end
+
+  # A cwd such as `link/..` names one folder as text and another to the system.
+  # In a confined run the tools, the shell and the roots must all mean the
+  # system's one, so it is resolved once here.
+  defp resolve_cwd(opts) do
+    cwd = Keyword.get(opts, :cwd, File.cwd!())
+    confined? = opts[:allowed_roots] || opts[:confine]
+
+    if confined? && ".." in Path.split(cwd),
+      do: ExAthena.ToolContext.real_path(cwd),
+      else: cwd
   end
 
   # Confinement roots for this run (nil = unconfined, the default). `:allowed_roots`

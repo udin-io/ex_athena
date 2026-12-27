@@ -4,7 +4,7 @@ defmodule ExAthena.Tools.Gh do
 
   This is the *reading* half of `gh`: issues, pull requests, the repo, releases,
   Actions runs, search, and auth status. Mutating commands (`gh pr create`,
-  `gh api` with a body, …) are **refused by construction** — every command is
+  `gh api`, extensions, …) are **refused by construction** — every command is
   validated against the same read-only `gh` whitelist the `:plan` phase uses
   for `bash`, so this tool is safe to grant in read-only agents (`explore`,
   `research`) and is honest about `read_only?/0`.
@@ -107,7 +107,8 @@ defmodule ExAthena.Tools.Gh do
   defp readonly_hint,
     do:
       "This tool is read-only: `view`/`list`/`status`/`diff`/`checks` on " <>
-        "issue/pr/repo/release/run, plus `gh search` and `gh status`. For mutating " <>
+        "issue/pr/repo/release/run/workflow, plus `gh search` and `gh status`. Flags go after " <>
+        "the subcommand (`issue list --repo owner/name`). For mutating " <>
         "GitHub commands (create/close/comment), use the `bash` tool with approval."
 
   defp resolve_timeout(args) do

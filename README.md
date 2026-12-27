@@ -61,7 +61,7 @@ Or manually — add to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:ex_athena, "~> 0.22"},
+    {:ex_athena, "~> 0.23"},
     # optional — only needed for the TUI (`mix athena.chat`):
     {:ex_ratatui, "~> 0.10"},
     # optional — the web UI (`mix athena.web`) needs all four:

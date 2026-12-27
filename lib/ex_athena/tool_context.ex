@@ -68,11 +68,16 @@ defmodule ExAthena.ToolContext do
   component is resolved to its real target — so a symlink placed inside a root
   but pointing outside does not pass, while symlinks that stay inside the roots
   (and roots that are themselves symlinks, e.g. macOS `/tmp` →
-  `/private/tmp`) keep working. Symlink loops count as outside.
+  `/private/tmp`) keep working. Symlink loops, and a link
+  whose target is not valid UTF-8, count as outside.
+
+  A `..` in `path` is followed the way the system follows it: after a symlink it
+  means the folder above the link's target. So the answer holds for the file that
+  opening `path` as written would reach, such as a raw `Path.wildcard/1` result.
   """
   @spec within_roots?(Path.t(), [Path.t()]) :: boolean()
   def within_roots?(path, roots) when is_list(roots) do
-    case path |> Path.expand() |> canonicalize() do
+    case path |> Path.absname() |> canonicalize() do
       {:ok, canonical} ->
         path_parts = Path.split(canonical)
 
@@ -88,12 +93,26 @@ defmodule ExAthena.ToolContext do
     end
   end
 
-  # Resolve every symlink component of an already-expanded absolute path,
-  # walking left to right the way the OS does. Components that don't exist yet
+  @doc """
+  The folder the system opens for `path`, with every symlink and `..` followed.
+  Falls back to `Path.expand/1` when a symlink cannot be followed.
+  """
+  @spec real_path(Path.t()) :: Path.t()
+  def real_path(path) do
+    case path |> Path.absname() |> canonicalize() do
+      {:ok, canonical} -> canonical
+      {:error, _} -> Path.expand(path)
+    end
+  end
+
+  # Resolve every symlink component of an absolute path, walking left to right
+  # the way the OS does. `resolved` never holds a symlink, so `..` drops its last
+  # component; collapsing `..` earlier, in the path or in a link's target, would
+  # check another file than the one the OS opens. Components that don't exist yet
   # are kept lexically (files about to be created canonicalize through their
   # deepest existing ancestor). Relative link targets resolve against the
-  # link's directory; a resolved target may itself contain symlinks, so the
-  # walk restarts from its head. O(path components), bounded by the hop cap.
+  # link's directory; a target may itself contain symlinks, so its components
+  # are walked too. O(path components), bounded by the hop cap.
   defp canonicalize(abs_path) do
     case Path.split(abs_path) do
       [fs_root | components] -> do_canonicalize([fs_root], components, @max_symlink_hops)
@@ -103,17 +122,37 @@ defmodule ExAthena.ToolContext do
 
   defp do_canonicalize(resolved, [], _hops), do: {:ok, Path.join(resolved)}
 
+  defp do_canonicalize(resolved, ["." | rest], hops), do: do_canonicalize(resolved, rest, hops)
+
+  defp do_canonicalize([fs_root], [".." | rest], hops),
+    do: do_canonicalize([fs_root], rest, hops)
+
+  defp do_canonicalize(resolved, [".." | rest], hops),
+    do: do_canonicalize(Enum.drop(resolved, -1), rest, hops)
+
   defp do_canonicalize(resolved, [component | rest], hops) do
     candidate = Path.join(resolved ++ [component])
 
-    case File.read_link(candidate) do
+    # `File.read_link/1` answers a link whose target is not valid UTF-8 as if it
+    # were a plain file. `read_link_all` returns such a target as a raw binary.
+    case :file.read_link_all(candidate) do
       {:ok, _target} when hops <= 0 ->
         {:error, :symlink_loop}
 
+      {:ok, target} when is_binary(target) ->
+        {:error, :unreadable_symlink}
+
       {:ok, target} ->
-        retarget = Path.expand(target, Path.join(resolved))
-        [fs_root | components] = Path.split(retarget)
-        do_canonicalize([fs_root], components ++ rest, hops - 1)
+        # On a VM with latin1 file names the list holds one number per byte.
+        target = :unicode.characters_to_binary(target, :unicode, :file.native_name_encoding())
+
+        case {Path.type(target), Path.split(target)} do
+          {:absolute, [fs_root | components]} ->
+            do_canonicalize([fs_root], components ++ rest, hops - 1)
+
+          {_relative, components} ->
+            do_canonicalize(resolved, components ++ rest, hops - 1)
+        end
 
       {:error, _not_a_symlink_or_missing} ->
         do_canonicalize(resolved ++ [component], rest, hops)
