@@ -71,6 +71,19 @@ defmodule ExAthena.Tools.LspTest do
     end
   end
 
+  @tag :sensitive
+  test "a confined run refuses a file outside its folders", %{dir: dir} do
+    inside = write_elixir_file(dir)
+    outside = write_elixir_file(unique_dir(), "secret.ex")
+    confined = ToolContext.new(cwd: dir, allowed_roots: [dir])
+    args = %{"action" => "definition", "line" => 0, "character" => 0}
+
+    assert {:error, {:path_outside_roots, ^outside}} =
+             Lsp.execute(Map.put(args, "file", outside), confined)
+
+    assert {:ok, _result, _ui} = Lsp.execute(Map.put(args, "file", inside), confined)
+  end
+
   describe "action: references" do
     test "returns count and location list", %{dir: dir} do
       path = write_elixir_file(dir)

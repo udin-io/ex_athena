@@ -76,3 +76,6 @@ config :ex_athena, ExAthena.Web.Endpoint,
 # Phoenix.ConnTest sends `Host: www.example.com`; ExAthena.Web.HostGuard
 # refuses any name it is not told about, so the route-level tests name it here.
 config :ex_athena, ExAthena.Web.HostGuard, names: ["localhost", "www.example.com"]
+
+# The page tests press the web UI's real buttons through PhoenixTest.
+config :phoenix_test, :endpoint, ExAthena.Web.Endpoint

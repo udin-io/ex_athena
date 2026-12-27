@@ -79,4 +79,30 @@ defmodule ExAthena.Tools.ReadSummaryTest do
     assert message =~ "read"
     refute message =~ "request_queue_timeout"
   end
+
+  @tag :sensitive
+  test "a confined run refuses to summarize a file outside its folders", %{ctx: ctx} do
+    test_pid = self()
+
+    responder = fn _request ->
+      send(test_pid, :summarizing)
+      %Response{text: "Purpose: a module", provider: :mock, finish_reason: :stop}
+    end
+
+    Application.put_env(:ex_athena, :mock, mock: [responder: responder])
+
+    outside = ctx.cwd <> "_secret.ex"
+    File.write!(outside, "defmodule Secret do\nend\n")
+    on_exit(fn -> File.rm!(outside) end)
+    confined = %{ctx | allowed_roots: [ctx.cwd]}
+
+    for path <- [outside, "../" <> Path.basename(outside)] do
+      assert {:error, {:path_outside_roots, ^outside}} =
+               ReadSummary.execute(%{"path" => path}, confined)
+    end
+
+    refute_received :summarizing
+
+    assert {:ok, "[Summary: " <> _} = ReadSummary.execute(%{"path" => "f1.ex"}, confined)
+  end
 end
