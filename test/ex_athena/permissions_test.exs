@@ -1,6 +1,8 @@
 defmodule ExAthena.PermissionsTest do
   use ExUnit.Case, async: true
 
+  @moduletag :sensitive
+
   alias ExAthena.Messages.ToolCall
   alias ExAthena.Permissions.Denial
   alias ExAthena.{Permissions, ToolContext}

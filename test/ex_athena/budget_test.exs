@@ -1,6 +1,8 @@
 defmodule ExAthena.BudgetTest do
   use ExUnit.Case, async: true
 
+  @moduletag :sensitive
+
   alias ExAthena.Budget
 
   test "add/3 accumulates usage and cost" do

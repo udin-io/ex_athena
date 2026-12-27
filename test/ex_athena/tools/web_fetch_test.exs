@@ -62,6 +62,8 @@ defmodule ExAthena.Tools.WebFetchTest do
   end
 
   describe "SSRF guard" do
+    @describetag :sensitive
+
     test "a run blocks loopback and private hosts, confined or not (default-deny)" do
       ctx = ToolContext.new(cwd: ".")
       confined = ToolContext.new(cwd: ".", allowed_roots: ["."])

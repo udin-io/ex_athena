@@ -1,6 +1,8 @@
 defmodule ExAthena.Storage.SweeperTest do
   use ExUnit.Case, async: true
 
+  @moduletag :sensitive
+
   alias ExAthena.Storage.Sweeper
 
   @day 24 * 60 * 60
