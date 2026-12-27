@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## v0.23.0 — Limited runs stay in their folders, and cost limits count sub-agents
+## Unreleased
 
 ### Added
 
@@ -24,6 +24,17 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **The web UI fits a phone.** Below 700 pixels the left rail folds into a bar
   at the top, and the panel sits under the chat.
+
+### Fixed
+
+- **The web UI keeps a chat's tool calls and notes after a server restart.** The
+  first time you opened a chat after a start, the page could drop its saved view
+  and draw the chat from its messages alone.
+
+- **A web reply that fails before its first word no longer repeats the previous
+  reply** when you open the chat again.
+
+## v0.23.0 — Limited runs stay in their folders, and cost limits count sub-agents
 
 ### Changed
 
@@ -44,13 +55,6 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The run's total is under the reply.
 
 ### Fixed
-
-- **The web UI keeps a chat's tool calls and notes after a server restart.** The
-  first time you opened a chat after a start, the page could drop its saved view
-  and draw the chat from its messages alone.
-
-- **A web reply that fails before its first word no longer repeats the previous
-  reply** when you open the chat again.
 
 - **A run's cost limit counts what its sub-agents spend**
   ([#385](https://github.com/udin-io/ex_athena/issues/385)). With
