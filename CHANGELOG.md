@@ -76,6 +76,27 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The read-only phase refuses three more options that run a program**:
   `--hostname-bin` of `rg`, and `--pager` of `ack` and `ag`.
 
+- **A confined run no longer reaches a file outside its folders through a link
+  and `..`** ([#389](https://github.com/udin-io/ex_athena/issues/389)). After a
+  link, the system reads `..` as the folder above the link's target. The check
+  dropped the link and the `..` as text and saw a path inside the folder. So
+  `glob` listed such a file, and `grep` read it on a machine without ripgrep.
+  The same gap let every file tool follow a link whose own target goes through
+  another link and `..`. `ExAthena.ToolContext.within_roots?/2` now follows links
+  and `..` in the order the system does, and refuses a link whose target is not
+  valid UTF-8. Links that stay inside the allowed folders work as before. A
+  confined run whose `cwd` itself goes through a link and `..` now uses the
+  system's folder for every tool.
+
+- **`grep` with ripgrep follows no link in a confined run**, also when ripgrep's
+  own settings turn that on, and it checks that the working folder is allowed.
+  It no longer shows ripgrep's messages about ignore files, which quoted lines of
+  an ignore file outside the folders.
+
+- **`usage_rules` no longer lists or reads a rules file outside a confined run's
+  folders.** A link in `deps` could lead there. If your confined runs use a
+  `deps` folder that is a link, add its target to `allowed_roots`.
+
 ## v0.22.3 — Installs without Phoenix
 
 ### Fixed

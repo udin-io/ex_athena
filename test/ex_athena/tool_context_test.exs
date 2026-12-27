@@ -82,6 +82,34 @@ defmodule ExAthena.ToolContextTest do
       assert {:error, {:path_outside_roots, _}} = ToolContext.resolve_path(ctx, "leak")
     end
 
+    # `hop/..` is the folder above hop's target, not the folder that holds hop.
+    @tag :tmp_dir
+    @tag :sensitive
+    test "denies a symlink whose target climbs out of the root after another link",
+         %{root: root, outside: outside, ctx: ctx} do
+      File.mkdir_p!(Path.join(outside, "deep"))
+      File.mkdir_p!(Path.join(root, "a/b"))
+      File.write!(Path.join(root, "a/notes.txt"), "fine")
+      File.ln_s!(Path.join(outside, "deep"), Path.join(root, "hop"))
+      File.ln_s!("hop/../secret.txt", Path.join(root, "leak"))
+      File.ln_s!(Path.join(root, "a/b"), Path.join(root, "near"))
+      File.ln_s!("near/../notes.txt", Path.join(root, "alias"))
+
+      assert File.read!(Path.join(root, "leak")) == "top secret"
+      assert {:error, {:path_outside_roots, _}} = ToolContext.resolve_path(ctx, "leak")
+
+      assert {:ok, resolved} = ToolContext.resolve_path(ctx, "alias")
+      assert File.read!(resolved) == "fine"
+    end
+
+    @tag :tmp_dir
+    @tag :sensitive
+    test "denies a symlink whose target is not valid text", %{root: root, ctx: ctx} do
+      :ok = :file.make_symlink("../outside/" <> <<255>>, Path.join(root, "raw"))
+
+      assert {:error, {:path_outside_roots, _}} = ToolContext.resolve_path(ctx, "raw")
+    end
+
     @tag :tmp_dir
     test "allows a symlink inside a root that points to a file inside",
          %{root: root, ctx: ctx} do
