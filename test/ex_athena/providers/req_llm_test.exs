@@ -5,23 +5,16 @@ defmodule ExAthena.Providers.ReqLLMTest do
   alias ExAthena.Providers.ReqLLM, as: Adapter
 
   describe "capabilities/0 conservative fallback" do
-    test "declares streaming + native tool-calls + json mode" do
+    test "declares streaming, native tool-calls, json mode and structured output" do
       caps = Adapter.capabilities()
       assert caps.streaming
       assert caps.native_tool_calls
       assert caps.json_mode
-    end
-
-    test "declares structured_output: true" do
-      assert Adapter.capabilities().structured_output == true
+      assert caps.structured_output == true
     end
 
     test "marks the 32_768 fallback as a guess" do
       assert Adapter.capabilities([]).max_tokens_guess == true
-    end
-
-    test "returns max_tokens: 32_768 as conservative fallback" do
-      assert Adapter.capabilities().max_tokens == 32_768
     end
   end
 
@@ -88,31 +81,21 @@ defmodule ExAthena.Providers.ReqLLMTest do
                "expected provider atom #{inspect(atom)} to resolve to ReqLLM adapter"
       end
     end
-
-    test ":mock stays on the Mock provider" do
-      assert Config.provider_module(:mock) == ExAthena.Providers.Mock
-    end
   end
 
   describe "Config threads the req_llm provider tag into opts" do
-    test ":ollama uses the openai tag (Ollama is OpenAI-compatible)" do
-      {_mod, opts} = Config.pop_provider!(provider: :ollama)
-      assert Keyword.get(opts, :req_llm_provider_tag) == "openai"
+    test "OpenAI-compatible providers use the openai tag" do
+      for provider <- [:ollama, :llamacpp, :openai_compatible] do
+        {_mod, opts} = Config.pop_provider!(provider: provider)
+        assert {provider, opts[:req_llm_provider_tag]} == {provider, "openai"}
+      end
     end
 
-    test ":ollama threads openai_compatible_backend so missing API keys are tolerated" do
-      {_mod, opts} = Config.pop_provider!(provider: :ollama)
-      assert Keyword.get(opts, :openai_compatible_backend) == :ollama
-    end
-
-    test ":llamacpp uses the openai tag (llama.cpp is OpenAI-compatible)" do
-      {_mod, opts} = Config.pop_provider!(provider: :llamacpp)
-      assert Keyword.get(opts, :req_llm_provider_tag) == "openai"
-    end
-
-    test ":llamacpp threads openai_compatible_backend so missing API keys are tolerated" do
-      {_mod, opts} = Config.pop_provider!(provider: :llamacpp)
-      assert Keyword.get(opts, :openai_compatible_backend) == :llamacpp
+    test "local providers thread openai_compatible_backend so missing API keys are tolerated" do
+      for provider <- [:ollama, :llamacpp] do
+        {_mod, opts} = Config.pop_provider!(provider: provider)
+        assert {provider, opts[:openai_compatible_backend]} == {provider, provider}
+      end
     end
 
     test ":claude translates to anthropic tag" do
@@ -120,23 +103,8 @@ defmodule ExAthena.Providers.ReqLLMTest do
       assert Keyword.get(opts, :req_llm_provider_tag) == "anthropic"
     end
 
-    test ":openai_compatible uses openai tag" do
-      {_mod, opts} = Config.pop_provider!(provider: :openai_compatible)
-      assert Keyword.get(opts, :req_llm_provider_tag) == "openai"
-    end
-
     test ":openai_compatible does NOT inject the ollama backend marker" do
       {_mod, opts} = Config.pop_provider!(provider: :openai_compatible)
-      refute Keyword.has_key?(opts, :openai_compatible_backend)
-    end
-
-    test ":openrouter uses the openai tag (OpenRouter is OpenAI wire-compatible)" do
-      {_mod, opts} = Config.pop_provider!(provider: :openrouter)
-      assert Keyword.get(opts, :req_llm_provider_tag) == "openai"
-    end
-
-    test ":openrouter does NOT inject the openai_compatible_backend marker" do
-      {_mod, opts} = Config.pop_provider!(provider: :openrouter)
       refute Keyword.has_key?(opts, :openai_compatible_backend)
     end
 

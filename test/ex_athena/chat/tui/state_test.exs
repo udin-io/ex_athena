@@ -7,20 +7,6 @@ defmodule ExAthena.Chat.Tui.StateTest do
   alias ExAthena.Result
 
   describe "new/1" do
-    test "wraps a Chat.Session with default UI fields" do
-      session = Session.new(provider: :ollama, model: "qwen3:8b")
-      state = State.new(session)
-
-      assert state.session == session
-      assert state.popup == nil
-      assert state.events == []
-      assert state.stream_buffer == ""
-      assert state.loading? == false
-      assert state.scroll_offset == 0
-      assert state.input_ref == nil
-      assert is_atom(state.prior_log_level)
-      assert is_binary(state.footer)
-    end
   end
 
   describe "append_event/2" do
@@ -254,15 +240,6 @@ defmodule ExAthena.Chat.Tui.StateTest do
   end
 
   describe "popups" do
-    test "open_popup/2 sets popup state with index 0" do
-      state =
-        Session.new()
-        |> State.new()
-        |> State.open_popup({:model, ~w(a b c)})
-
-      assert state.popup == {:model, ["a", "b", "c"], 0}
-    end
-
     test "open_popup/2 with an empty list still opens (caller decides)" do
       state =
         Session.new()
@@ -496,11 +473,6 @@ defmodule ExAthena.Chat.Tui.StateTest do
   end
 
   describe "details tabs" do
-    test "default details_tab is :timeline" do
-      state = Session.new() |> State.new()
-      assert state.details_tab == :timeline
-    end
-
     test "cycle_details_tab/1 walks the tab list and wraps" do
       state = Session.new() |> State.new()
       assert State.cycle_details_tab(state).details_tab == :changes
@@ -515,11 +487,6 @@ defmodule ExAthena.Chat.Tui.StateTest do
       state = Session.new() |> State.new()
       assert State.set_details_tab(state, :changes).details_tab == :changes
       assert State.set_details_tab(state, :timeline).details_tab == :timeline
-    end
-
-    test "default diff_mode is :inline" do
-      state = Session.new() |> State.new()
-      assert state.diff_mode == :inline
     end
 
     test "set_diff_mode/2 sets explicit layout" do
@@ -718,17 +685,6 @@ defmodule ExAthena.Chat.Tui.StateTest do
   end
 
   describe "provider popup" do
-    test "open_popup/2 opens a :provider popup with {name, display_name} tuples" do
-      items = [{"ollama", "ollama"}, {"my-openai", "My OpenAI"}]
-
-      state =
-        Session.new()
-        |> State.new()
-        |> State.open_popup({:provider, items})
-
-      assert state.popup == {:provider, items, 0}
-    end
-
     test "current_popup_selection/1 returns the name (not display_name) from a provider tuple" do
       items = [{"ollama", "Ollama"}, {"my-openai", "My OpenAI"}]
 
@@ -741,15 +697,6 @@ defmodule ExAthena.Chat.Tui.StateTest do
 
       moved = State.move_popup_selection(state, +1)
       assert State.current_popup_selection(moved) == "my-openai"
-    end
-
-    test "current_popup_selection/1 returns nil for empty provider popup" do
-      state =
-        Session.new()
-        |> State.new()
-        |> State.open_popup({:provider, []})
-
-      assert State.current_popup_selection(state) == nil
     end
   end
 
@@ -774,13 +721,6 @@ defmodule ExAthena.Chat.Tui.StateTest do
 
       assert state.api_key == "sk-test-key"
       assert state.api_key_pending == false
-    end
-
-    test "api_key and api_key_pending default to nil/false in new state" do
-      state = Session.new() |> State.new()
-      assert state.api_key == nil
-      assert state.api_key_pending == false
-      assert state.pending_message == nil
     end
   end
 

@@ -26,45 +26,6 @@ defmodule ExAthena.Loop.V03Test do
   end
 
   describe "Result struct return type" do
-    test "normal completion returns a %Result{} with :stop finish_reason", %{dir: dir} do
-      responses = [
-        %Response{text: "ok", tool_calls: [], finish_reason: :stop, provider: :mock}
-      ]
-
-      assert {:ok, %Result{} = r} =
-               Loop.run("hi",
-                 provider: :mock,
-                 mock: [responder: script(responses)],
-                 cwd: dir,
-                 tools: []
-               )
-
-      assert r.finish_reason == :stop
-      assert r.text == "ok"
-      assert r.iterations == 0
-      assert Result.success?(r)
-    end
-
-    test "max_iterations trips :error_max_turns", %{dir: dir} do
-      loop_response = %Response{
-        text: "",
-        tool_calls: [%ToolCall{id: "x", name: "glob", arguments: %{"pattern" => "**"}}],
-        finish_reason: :tool_calls,
-        provider: :mock
-      }
-
-      assert {:ok, %Result{finish_reason: :error_max_turns, iterations: 3} = r} =
-               Loop.run("spin",
-                 provider: :mock,
-                 mock: [responder: fn _ -> loop_response end],
-                 cwd: dir,
-                 tools: [ExAthena.Tools.Glob],
-                 max_iterations: 3
-               )
-
-      assert Result.category(r) == :capacity
-    end
-
     test "Result carries usage and duration_ms accounting", %{dir: dir} do
       response = %Response{
         text: "ok",

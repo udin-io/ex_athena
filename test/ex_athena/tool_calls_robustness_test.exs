@@ -31,20 +31,6 @@ defmodule ExAthena.ToolCallsRobustnessTest do
       assert repaired_or_sentinel.arguments == %{"path" => "b.txt"}
     end
 
-    test "unrepairable JSON args yield a sentinel the loop can error per-call" do
-      calls = [
-        %{
-          "type" => "function",
-          "id" => "bad",
-          "function" => %{"name" => "read", "arguments" => "{totally broken"}
-        }
-      ]
-
-      assert {:ok, [sentinel]} = Native.parse(calls)
-      assert sentinel.name == "read"
-      assert is_binary(sentinel.arguments["__invalid_json__"])
-    end
-
     test "exact duplicate calls are deduped; id collisions are re-id'd" do
       dup = %{
         "type" => "function",

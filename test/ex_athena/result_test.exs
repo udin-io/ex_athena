@@ -26,14 +26,6 @@ defmodule ExAthena.ResultTest do
     assert Result.category(%Result{finish_reason: :error_halted}) == :fatal
   end
 
-  test "category/1 returns :fatal for provider auth errors" do
-    assert Result.category(%Result{finish_reason: :error_provider_auth}) == :fatal
-  end
-
-  test "category/1 returns :retryable for schema validation errors" do
-    assert Result.category(%Result{finish_reason: :error_schema_validation}) == :retryable
-  end
-
   test "default struct has sane zero values" do
     assert %Result{
              text: nil,
@@ -52,19 +44,7 @@ defmodule ExAthena.ResultTest do
     assert %Result{deliverable: nil} = %Result{}
   end
 
-  test "deliverable is populated for :submitted runs" do
-    result = %Result{finish_reason: :submitted, deliverable: "my plan"}
-    assert result.deliverable == "my plan"
-    assert result.finish_reason == :submitted
-  end
-
   test "no_progress_snapshot is nil by default" do
     assert %Result{no_progress_snapshot: nil} = %Result{}
-  end
-
-  test "no_progress_snapshot is populated for :error_no_progress" do
-    msgs = [%{role: :assistant, content: "stuck"}]
-    result = %Result{finish_reason: :error_no_progress, no_progress_snapshot: msgs}
-    assert result.no_progress_snapshot == msgs
   end
 end

@@ -9,6 +9,17 @@ defmodule ExAthena.Web.Live.ChatLiveFilesUITest do
   import Phoenix.LiveViewTest
   import Phoenix.ConnTest
 
+  import PhoenixTest,
+    only: [
+      visit: 2,
+      click_button: 2,
+      click_button: 3,
+      assert_has: 2,
+      assert_has: 3,
+      refute_has: 2,
+      refute_has: 3
+    ]
+
   alias ExAthena.Web.Endpoint
   alias ExAthena.Web.Sessions
   @endpoint Endpoint
@@ -49,95 +60,56 @@ defmodule ExAthena.Web.Live.ChatLiveFilesUITest do
     view
   end
 
-  test "switching to the Files tab renders the tree with the root expanded", %{
-    conn: conn,
-    root: root
-  } do
-    {:ok, view, _html} = live(conn, "/")
-    view = open_folder(view, root)
+  test "a person browses the Files tab", %{conn: conn, root: root} do
+    File.write!(Path.join(root, "data.bin"), <<0, 1, 2>>)
+    File.mkdir_p!(Path.join(root, "gone"))
+    Sessions.touch_recent(root)
+    on_exit(fn -> Sessions.remove_recent(root) end)
 
-    # (a) Switch to the Files tab — auto-init lists the root and expands it.
-    view |> element("button[phx-value-tab=\"files\"]") |> render_click()
-    assert has_element?(view, ".files-panel")
-    assert has_element?(view, ".files-tree")
-    # The root is auto-listed and expanded, so its entries render:
-    assert has_element?(view, "button.files-row--dir")
-    assert has_element?(view, "button.files-tree-file")
-  end
+    entry = fn n -> ".files-tree > .files-tree-level > :nth-child(#{n})" end
+    inner = "button.files-tree-file"
 
-  test "toggling a directory row lazy-loads its children, and re-toggling collapses them", %{
-    conn: conn,
-    root: root
-  } do
-    {:ok, view, _html} = live(conn, "/")
-    view = open_folder(view, root)
-    view |> element("button[phx-value-tab=\"files\"]") |> render_click()
+    session =
+      conn
+      |> visit("/")
+      |> click_button(~s(button.recent-open[phx-value-cwd="#{root}"]), "root")
+      |> click_button("button[phx-value-tab=files]", "Files")
+      # The root is listed and open: folders first, then files.
+      |> assert_has(entry.(1), text: "gone")
+      |> assert_has(entry.(2), text: "subdir")
+      |> assert_has(entry.(3), text: "a.txt")
+      |> assert_has(entry.(4), text: "data.bin")
+      |> refute_has(inner, text: "inner.txt")
+      # A folder opens and closes.
+      |> click_button("button.files-row--dir", "subdir")
+      |> assert_has(inner, text: "inner.txt")
+      |> click_button("button.files-row--dir", "subdir")
+      |> refute_has(inner, text: "inner.txt")
+      |> click_button("button.files-row--dir", "subdir")
+      |> click_button("collapse all")
+      |> refute_has("button.files-row--expanded")
+      |> refute_has(inner, text: "inner.txt")
 
-    # (b) Expand the subdir — its children are listed lazily and appear.
-    view |> element("button.files-row--dir") |> render_click()
-    assert has_element?(view, "button.files-tree-file", "inner.txt")
+    File.rmdir!(Path.join(root, "gone"))
 
-    # (c) Collapse the same subdir — the children are no longer rendered.
-    view |> element("button.files-row--dir") |> render_click()
-    refute has_element?(view, "button.files-tree-file", "inner.txt")
-  end
-
-  test "opening a file shows the viewer with its content and marks the row active", %{
-    conn: conn,
-    root: root
-  } do
-    {:ok, view, _html} = live(conn, "/")
-    view = open_folder(view, root)
-    view |> element("button[phx-value-tab=\"files\"]") |> render_click()
-
-    # (d) Click the root-level file row — the viewer opens with the content
-    # and the row becomes active.
-    view |> element("button.files-tree-file") |> render_click()
-    assert has_element?(view, ".files-view")
-    assert has_element?(view, "pre.files-view-content", "hello a")
-    assert has_element?(view, "button.files-row--active")
-  end
-
-  test "collapse-all folds every expanded directory", %{conn: conn, root: root} do
-    {:ok, view, _html} = live(conn, "/")
-    view = open_folder(view, root)
-    view |> element("button[phx-value-tab=\"files\"]") |> render_click()
-
-    # Expand the subdir so there is something to collapse…
-    view |> element("button.files-row--dir") |> render_click()
-    assert has_element?(view, "button.files-row--dir.files-row--expanded")
-
-    # …then "collapse all" folds it.
-    view |> element("button.files-toolbar-collapse") |> render_click()
-    refute has_element?(view, "button.files-row--dir.files-row--expanded")
-  end
-
-  test "closing the viewer clears the open file", %{conn: conn, root: root} do
-    {:ok, view, _html} = live(conn, "/")
-    view = open_folder(view, root)
-    view |> element("button[phx-value-tab=\"files\"]") |> render_click()
-
-    # Open the file first…
-    view |> element("button.files-tree-file") |> render_click()
-    assert has_element?(view, ".files-view")
-
-    # …then close it.
-    view |> element("button.files-view-close") |> render_click()
-    refute has_element?(view, ".files-view")
+    session
+    # A file opens in the viewer, with a download link and no preview.
+    |> click_button(inner, "a.txt")
+    |> assert_has("pre.files-view-content", text: "hello a")
+    |> assert_has("button.files-row--active", text: "a.txt")
+    |> assert_has(~s(a.files-view-download[href^="/files/download?"]))
+    |> refute_has("button.files-view-preview")
+    # Closing the viewer also clears an error shown above it.
+    |> click_button("button.files-row--dir", "gone")
+    |> assert_has(".files-error")
+    |> click_button("button.files-view-close", "×")
+    |> refute_has(".files-view")
+    |> refute_has(".files-error")
   end
 
   # ── Download, preview and auto-linked paths (issue #269) ─────────────────
 
   describe "getting the bytes out of the browser" do
-    test "opening a file offers a download link for it", %{conn: conn, root: root} do
-      {:ok, view, _html} = live(conn, "/")
-      view = open_folder(view, root)
-      view |> element("button[phx-value-tab=\"files\"]") |> render_click()
-      view |> element("button.files-tree-file") |> render_click()
-
-      assert has_element?(view, ~s(a.files-view-download[href^="/files/download?"]))
-    end
-
     test "an HTML file previews in an iframe that cannot reach this origin", %{
       conn: conn,
       root: root
@@ -160,16 +132,6 @@ defmodule ExAthena.Web.Live.ChatLiveFilesUITest do
       # The whole point: scripts may run, but never on this app's origin.
       refute html =~ "allow-same-origin"
       refute has_element?(view, "pre.files-view-content")
-    end
-
-    test "a file that is not HTML offers no preview", %{conn: conn, root: root} do
-      {:ok, view, _html} = live(conn, "/")
-      view = open_folder(view, root)
-      view |> element("button[phx-value-tab=\"files\"]") |> render_click()
-      view |> element("button.files-tree-file", "a.txt") |> render_click()
-
-      assert has_element?(view, ".files-view")
-      refute has_element?(view, "button.files-view-preview")
     end
 
     test "a binary file can still be downloaded", %{conn: conn, root: root} do

@@ -1164,7 +1164,7 @@ defmodule ExAthena.Web.Live.ChatLiveTest do
   # duration. The autosave tick fixes that, and this signature is what keeps
   # an idle tick from rewriting an unchanged (up to 750 KB) session file.
   describe "session_signature/1 — autosave change detection" do
-    defp assigns(overrides \\ %{}) do
+    defp assigns(overrides) do
       Map.merge(
         %{messages: [], details_stream: [], tool_uis: %{}, session_title: nil},
         overrides
@@ -1176,47 +1176,24 @@ defmodule ExAthena.Web.Live.ChatLiveTest do
       assert ChatLive.session_signature(a) == ChatLive.session_signature(a)
     end
 
-    test "changes when a tool call is appended to the details stream" do
-      before = assigns()
-      after_call = assigns(%{details_stream: [%{type: :tool_call, payload: %{name: "grep"}}]})
+    # A text delta EXTENDS an existing entry rather than adding one, so a
+    # length-based check would miss a streaming answer. The Overview is saved
+    # too, so a todo flipping to completed must also trigger the write.
+    test "changes when anything that is saved changes" do
+      text = fn t -> %{details_stream: [%{type: :assistant_text, payload: %{text: t}}]} end
+      todo = fn s -> %{orchestrator: %{main: %{todos: [%{content: "a", status: s}]}}} end
 
-      refute ChatLive.session_signature(before) == ChatLive.session_signature(after_call)
-    end
-
-    # Content/thinking deltas EXTEND an existing entry rather than prepending a
-    # new one, so a length-based check would miss a streaming answer entirely.
-    test "changes when a text delta extends an existing details entry" do
-      before = assigns(%{details_stream: [%{type: :assistant_text, payload: %{text: "Look"}}]})
-
-      after_delta =
-        assigns(%{details_stream: [%{type: :assistant_text, payload: %{text: "Looking at"}}]})
-
-      refute ChatLive.session_signature(before) == ChatLive.session_signature(after_delta)
-    end
-
-    test "changes when a message is appended" do
-      before = assigns()
-      after_msg = assigns(%{messages: [%{id: "m1", role: :assistant, text: "hi"}]})
-
-      refute ChatLive.session_signature(before) == ChatLive.session_signature(after_msg)
-    end
-
-    # The Overview is persisted now, so a turn whose only visible change is
-    # orchestrator state (a todo flipping to completed, a worker finishing)
-    # must still trigger the autosave write.
-    test "changes when the orchestrator snapshot advances" do
-      before = assigns(%{orchestrator: %{main: %{todos: [%{content: "a", status: :pending}]}}})
-      after_ = assigns(%{orchestrator: %{main: %{todos: [%{content: "a", status: :completed}]}}})
-
-      refute ChatLive.session_signature(before) == ChatLive.session_signature(after_)
-    end
-
-    test "changes when the title or a tool UI lands" do
-      refute ChatLive.session_signature(assigns()) ==
-               ChatLive.session_signature(assigns(%{session_title: "Add a doctor filter"}))
-
-      refute ChatLive.session_signature(assigns()) ==
-               ChatLive.session_signature(assigns(%{tool_uis: %{"c1" => %{kind: :diff}}}))
+      for {what, before, changed} <- [
+            {:tool_call, %{}, %{details_stream: [%{type: :tool_call, payload: %{name: "grep"}}]}},
+            {:text_delta, text.("Look"), text.("Looking at")},
+            {:message, %{}, %{messages: [%{id: "m1", role: :assistant, text: "hi"}]}},
+            {:orchestrator, todo.(:pending), todo.(:completed)},
+            {:title, %{}, %{session_title: "Add a doctor filter"}},
+            {:tool_ui, %{}, %{tool_uis: %{"c1" => %{kind: :diff}}}}
+          ] do
+        refute {what, ChatLive.session_signature(assigns(before))} ==
+                 {what, ChatLive.session_signature(assigns(changed))}
+      end
     end
   end
 
@@ -1255,33 +1232,6 @@ defmodule ExAthena.Web.Live.ChatLiveTest do
 
     defp files(socket), do: socket.assigns.files
 
-    # Mount the real LiveView (populating every assign render/1 reads) and
-    # override only the Files-tab state + the pane that shows it. This is the
-    # same LiveView entry point the browser uses: mount/3 → handle_event/3 →
-    # render/1, so a test that passes proves the HTML the client receives.
-    defp mounted_files_socket(files) do
-      {:ok, socket} = ChatLive.mount(%{}, nil, %Phoenix.LiveView.Socket{})
-
-      assigns =
-        socket.assigns
-        |> Map.put(:cwd, files.root)
-        |> Map.put(:details_tab, :files)
-        |> Map.put(:show_details, true)
-        # A bare socket is "disconnected" so mount sets page_loading: true,
-        # which would render only the "Connecting…" div and skip the tab bar.
-        |> Map.put(:page_loading, false)
-        |> Map.put(:files, files)
-
-      %{socket | assigns: assigns}
-    end
-
-    defp render_html(socket) do
-      socket.assigns
-      |> ChatLive.render()
-      |> Phoenix.HTML.Safe.to_iodata()
-      |> IO.iodata_to_binary()
-    end
-
     @describetag :tmp_dir
 
     setup %{tmp_dir: tmp_dir} do
@@ -1298,24 +1248,6 @@ defmodule ExAthena.Web.Live.ChatLiveTest do
       %{root: root, parent: parent}
     end
 
-    test "switching to the Files tab initialises the tree at the root (expanded)", %{root: root} do
-      socket = files_socket(cwd: root)
-
-      assert {:noreply, socket} =
-               ChatLive.handle_event("switch_details_tab", %{"tab" => "files"}, socket)
-
-      assert socket.assigns.details_tab == :files
-      assert files(socket).root == root
-      assert files(socket).error == nil
-      assert MapSet.member?(files(socket).expanded, root)
-
-      assert files(socket).tree[root] == [
-               %{name: "subdir", path: Path.join(root, "subdir"), is_dir: true},
-               %{name: "a.txt", path: Path.join(root, "a.txt"), is_dir: false},
-               %{name: "data.bin", path: Path.join(root, "data.bin"), is_dir: false}
-             ]
-    end
-
     test "switching to the Files tab with no folder open shows the empty state (no crash)" do
       socket = files_socket(cwd: nil)
 
@@ -1329,46 +1261,6 @@ defmodule ExAthena.Web.Live.ChatLiveTest do
       assert files(socket).error == nil
     end
 
-    test "files_toggle expands a directory, loading its children lazily", %{root: root} do
-      subdir = Path.join(root, "subdir")
-      socket = files_socket(cwd: root)
-
-      assert {:noreply, socket} =
-               ChatLive.handle_event("files_toggle", %{"path" => subdir}, socket)
-
-      assert MapSet.member?(files(socket).expanded, subdir)
-
-      assert files(socket).tree[subdir] == [
-               %{name: "inner.txt", path: Path.join(root, "subdir/inner.txt"), is_dir: false}
-             ]
-
-      assert files(socket).error == nil
-    end
-
-    test "files_toggle on an expanded directory collapses it without re-listing", %{root: root} do
-      subdir = Path.join(root, "subdir")
-      socket = files_socket(cwd: root, files: %{default_files() | expanded: MapSet.new([subdir])})
-
-      assert {:noreply, socket} =
-               ChatLive.handle_event("files_toggle", %{"path" => subdir}, socket)
-
-      refute MapSet.member?(files(socket).expanded, subdir)
-      assert files(socket).error == nil
-    end
-
-    test "files_open on a text file sets selected and content", %{root: root} do
-      socket = files_socket(cwd: root)
-
-      assert {:noreply, socket} =
-               ChatLive.handle_event("files_open", %{"path" => "a.txt"}, socket)
-
-      assert files(socket).selected == Path.join(root, "a.txt")
-      assert files(socket).error == nil
-      assert files(socket).content.path == Path.join(root, "a.txt")
-      assert files(socket).content.content == "hello a"
-      assert files(socket).content.binary == false
-    end
-
     test "files_open on a missing file sets an error (no crash)", %{root: root} do
       socket = files_socket(cwd: root)
 
@@ -1378,32 +1270,6 @@ defmodule ExAthena.Web.Live.ChatLiveTest do
       assert files(socket).error == :no_such_file
       assert files(socket).selected == nil
       assert files(socket).content == nil
-    end
-
-    test "files_close clears the selection, content and error", %{root: root} do
-      socket =
-        files_socket(
-          cwd: root,
-          files: %{
-            default_files()
-            | root: root,
-              error: :no_such_file,
-              selected: "a.txt",
-              content: %{
-                path: Path.join(root, "a.txt"),
-                content: "hello a",
-                size: 7,
-                truncated: false,
-                binary: false
-              }
-          }
-        )
-
-      assert {:noreply, socket} = ChatLive.handle_event("files_close", %{}, socket)
-
-      assert files(socket).selected == nil
-      assert files(socket).content == nil
-      assert files(socket).error == nil
     end
 
     test "files_open with a traversal path is refused (no read outside the root)", %{root: root} do

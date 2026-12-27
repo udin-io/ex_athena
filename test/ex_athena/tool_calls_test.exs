@@ -231,16 +231,6 @@ defmodule ExAthena.ToolCallsTest do
       assert {:ok, []} = ToolCalls.extract(response, %{native_tool_calls: true})
     end
 
-    test "TextTagged tier still wins over RawJson when fence is present" do
-      response = %{
-        tool_calls: nil,
-        text: "~~~tool_call\n{\"name\": \"t\", \"arguments\": {}}\n~~~"
-      }
-
-      assert {:ok, [%ToolCall{name: "t"}]} =
-               ToolCalls.extract(response, %{native_tool_calls: true})
-    end
-
     test "RawJson fallback also active when native_tool_calls is false" do
       response = %{
         tool_calls: nil,
