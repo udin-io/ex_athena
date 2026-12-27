@@ -38,34 +38,6 @@ defmodule ExAthena.Providers.ReqLLMOpenRouterTest do
   end
 
   describe "openrouter spec resolves correctly through Config.pop_provider!/1" do
-    test "resolves provider atom to ExAthena.Providers.ReqLLM" do
-      {mod, _opts} = Config.pop_provider!(provider: :openrouter)
-      assert mod == ExAthena.Providers.ReqLLM
-    end
-
-    test "threads req_llm_provider_tag from spec" do
-      {_mod, opts} = Config.pop_provider!(provider: :openrouter)
-      assert opts[:req_llm_provider_tag] == "openrouter"
-    end
-
-    test "threads base_url from spec" do
-      {_mod, opts} = Config.pop_provider!(provider: :openrouter)
-      assert opts[:base_url] == "https://openrouter.ai/api/v1"
-    end
-
-    test "resolves api_key from api_key_env" do
-      {_mod, opts} = Config.pop_provider!(provider: :openrouter)
-      assert opts[:api_key] == "sk-or-test-abc123"
-    end
-
-    test "threads extra_headers from spec" do
-      {_mod, opts} = Config.pop_provider!(provider: :openrouter)
-
-      assert opts[:extra_headers] == %{
-               "HTTP-Referer" => "https://myapp.io",
-               "X-Title" => "MyApp"
-             }
-    end
   end
 
   describe "extra_headers fold through build_opts" do

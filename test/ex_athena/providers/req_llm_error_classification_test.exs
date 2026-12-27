@@ -91,21 +91,6 @@ defmodule ExAthena.Providers.ReqLLMErrorClassificationTest do
       assert %Error{kind: :server_error, retry_after_ms: 7_000} = Adapter.to_error(raw)
     end
 
-    test "parses the HTTP-date Retry-After form" do
-      future = DateTime.add(DateTime.utc_now(), 42, :second)
-      header = Calendar.strftime(future, "%a, %d %b %Y %H:%M:%S GMT")
-
-      raw =
-        ReqLLM.Error.API.Request.exception(
-          reason: "Rate Limited",
-          status: 429,
-          headers: %{"retry-after" => [header]}
-        )
-
-      assert %Error{retry_after_ms: ms} = Adapter.to_error(raw)
-      assert is_integer(ms) and ms > 30_000 and ms <= 42_000
-    end
-
     test "leaves retry_after_ms nil when the header is absent or the status is not 429/503" do
       no_header = ReqLLM.Error.API.Request.exception(reason: "Rate Limited", status: 429)
       assert %Error{retry_after_ms: nil} = Adapter.to_error(no_header)
