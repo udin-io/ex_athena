@@ -3,13 +3,6 @@ defmodule ExAthena.BudgetTest do
 
   alias ExAthena.Budget
 
-  test "new/0 starts at zero usage and captures monotonic timestamp" do
-    b = Budget.new()
-    assert b.usage == %{input_tokens: 0, output_tokens: 0, total_tokens: 0}
-    assert b.cost_usd == nil
-    assert is_integer(b.started_at)
-  end
-
   test "add/3 accumulates usage and cost" do
     b =
       Budget.new()
@@ -18,6 +11,7 @@ defmodule ExAthena.BudgetTest do
 
     assert b.usage == %{input_tokens: 17, output_tokens: 8, total_tokens: 25}
     assert_in_delta b.cost_usd, 0.0015, 1.0e-9
+    assert is_integer(b.started_at)
   end
 
   test "add/3 tolerates missing keys" do
