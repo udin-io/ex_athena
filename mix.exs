@@ -39,6 +39,7 @@ defmodule ExAthena.MixProject do
 
   defp deps do
     [
+      {:phoenix_test, "~> 0.14", only: [:test]},
       {:floki, "~> 0.38"},
       {:mox, "~> 1.0", only: :test},
       {:erlexec, "~> 2.0"},
