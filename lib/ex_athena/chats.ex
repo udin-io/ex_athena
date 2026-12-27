@@ -15,6 +15,10 @@ defmodule ExAthena.Chats do
     * `compact` — compaction rewrote the history: keep the first `keep` active
       steps, then these.
     * `rewind` — the chat goes on from step `to`.
+    * `point` — a point the person keeps from a reply (`ExAthena.Chats.Point`).
+      The newest line for a point's id is its state. Points are not history: they
+      do not move the chat's `version/1`, and a rewind or a compaction leaves
+      them alone.
 
   Nothing rewrites a line, so a crash can cut at most the last one; `load/1`
   skips a line it cannot decode, and the next write starts on a fresh line.
@@ -40,6 +44,7 @@ defmodule ExAthena.Chats do
   @header_fields [:cwd, :provider, :model, :permission, :title]
   @id_format ~r/\A[A-Za-z0-9_-]{1,64}\z/
   @header_prefixes [~s({"type":"chat"), ~s({"type":"meta")]
+  @point_prefix ~s({"type":"point")
 
   @type id :: String.t()
   @type step :: %{uuid: String.t(), at: String.t(), message: Message.t()}
@@ -80,7 +85,7 @@ defmodule ExAthena.Chats do
   `attrs` takes `:id` (generated when absent), the header fields `:cwd`,
   `:provider`, `:model`, `:permission` and `:title`, plus `:forked_from` and
   `:parent` (`%{chat: id, step: uuid}`; a chat with a `:parent` is a helper's
-  and stays out of `list/1`). Returns `{:error, :exists}` for an id in use.
+  or a side chat, and stays out of `list/1`). Returns `{:error, :exists}` for an id in use.
   """
   @spec create(map()) :: {:ok, header()} | {:error, term()}
   def create(attrs) when is_map(attrs) do
@@ -285,6 +290,8 @@ defmodule ExAthena.Chats do
   @doc """
   Copy a chat's steps up to `:step` (a uuid; the last step when absent) into
   a new chat that names where it came from. Options: `:step`, `:title`.
+
+  The points come along, except those of replies after the step.
   """
   @spec fork(id(), keyword()) :: {:ok, header()} | {:error, term()}
   def fork(id, opts \\ []) do
@@ -303,11 +310,111 @@ defmodule ExAthena.Chats do
         |> Map.put(:forked_from, %{chat: id, step: step})
 
       with {:ok, header} <- create(attrs),
-           :ok <- append_lines(header.id, Enum.map(kept, &message_line/1)) do
+           :ok <- append_lines(header.id, Enum.map(kept, &message_line/1)),
+           :ok <- copy_points(id, header.id, Enum.drop(chat.steps, length(kept))) do
         {:ok, header}
       end
     end
   end
+
+  # ── Points ────────────────────────────────────────────────────────
+
+  @doc """
+  The points kept in chat `id`, oldest first, as the plain maps
+  `ExAthena.Chats.Point` writes.
+  """
+  @spec points(id()) :: {:ok, [map()]} | {:error, term()}
+  def points(id) do
+    with :ok <- check_id(id),
+         {:ok, body, _mtime} <- read_file(id) do
+      {:ok, body |> point_lines() |> fold_points()}
+    end
+  end
+
+  @doc """
+  Change the points of chat `id`. `fun` gets the points as they stand and
+  returns `{:ok, changed, value}`: each changed or new point is written, one
+  with `"removed" => true` leaves the list, and the call returns
+  `{:ok, value}`. An error from `fun` writes nothing.
+
+  The read and the write share a lock, so two windows never undo each other.
+  """
+  @spec update_points(id(), ([map()] -> {:ok, [map()], value} | {:error, term()})) ::
+          {:ok, value} | {:error, term()}
+        when value: term()
+  def update_points(id, fun) when is_function(fun, 1) do
+    with :ok <- check_id(id) do
+      locked(id, fn -> do_update_points(id, fun) end)
+    end
+  end
+
+  defp do_update_points(id, fun) do
+    with {:ok, points} <- points(id),
+         {:ok, changed, value} <- fun.(points),
+         :ok <- append_lines(id, Enum.map(changed, &point_line/1)) do
+      {:ok, value}
+    end
+  end
+
+  @doc """
+  Copy the points of chat `from` to its copy `to`, without those of the
+  `dropped` steps. A side chat stays with the chat it was opened in, so a copied
+  point that was being discussed is open again.
+  """
+  @spec copy_points(id(), id(), [step()]) :: :ok | {:error, term()}
+  def copy_points(from, to, dropped \\ []) do
+    gone = MapSet.new(dropped, & &1.uuid)
+
+    with :ok <- check_id(to),
+         {:ok, points} <- points(from) do
+      points
+      |> Enum.reject(&MapSet.member?(gone, &1["step"]))
+      |> Enum.map(&(&1 |> without_side_chat() |> point_line()))
+      |> then(&append_lines(to, &1))
+    end
+  end
+
+  defp without_side_chat(%{"status" => "discussing"} = point),
+    do: without_side_chat(%{point | "status" => "open"})
+
+  defp without_side_chat(point), do: Map.delete(point, "side_chat")
+
+  @doc "The side chats opened from chat `id`'s points."
+  @spec side_chats(id()) :: [id()]
+  def side_chats(id) do
+    case points(id) do
+      {:ok, points} ->
+        for %{"side_chat" => side} <- points, side_chat_of?(side, id), do: side
+
+      _ ->
+        []
+    end
+  end
+
+  # The side chat's own header must name this chat: a point's line alone never
+  # decides which file a delete removes.
+  defp side_chat_of?(side, id) do
+    valid_id?(side) and match?({:ok, %{parent: %{chat: ^id}}}, read_header(side))
+  end
+
+  defp point_lines(body) do
+    body
+    |> String.split("\n", trim: true)
+    |> Enum.filter(&String.starts_with?(&1, @point_prefix))
+    |> Enum.flat_map(&decode_line/1)
+  end
+
+  defp fold_points(lines) do
+    points = for %{"point" => %{"id" => id} = point} when is_binary(id) <- lines, do: point
+    latest = Map.new(points, &{&1["id"], &1})
+
+    points
+    |> Enum.uniq_by(& &1["id"])
+    |> Enum.map(&Map.fetch!(latest, &1["id"]))
+    |> Enum.reject(&(&1["removed"] == true))
+  end
+
+  defp point_line(point), do: ordered([{"type", "point"}, {"at", now()}, {"point", point}])
 
   @doc """
   Make the chat go on from step `step_uuid`.
@@ -378,10 +485,16 @@ defmodule ExAthena.Chats do
     [header[:cwd] | metas] |> Enum.filter(&is_binary/1) |> Enum.uniq()
   end
 
-  @doc "Remove a chat's record."
+  @doc "Remove a chat's record, and the records of its side chats."
   @spec delete(id()) :: :ok | {:error, term()}
   def delete(id) do
-    with :ok <- check_id(id), do: File.rm(path(id))
+    with :ok <- check_id(id) do
+      side_chats = side_chats(id)
+
+      with :ok <- File.rm(path(id)) do
+        Enum.each(side_chats, &File.rm(path(&1)))
+      end
+    end
   end
 
   @doc """
