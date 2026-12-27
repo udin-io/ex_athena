@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- **The web UI lets you take a long reply one point at a time.** Select text in
+  a reply and a small bar offers "Discuss" and "Save point". A saved point goes
+  on a list in the new Points tab, which counts how many are done and stays with
+  the chat. Click a point to go back to its words. "Find the points" on a long
+  reply asks the model to fill the list, and you remove what you don't want.
+
+  "Discuss" opens a side chat in the right-hand panel, also while the main chat
+  replies. Its agent knows the chat up to that reply, stays on the one point and
+  can read files but change none. You close the point with one line, which the
+  agent drafts and you edit. The main agent gets that line with your next
+  message, and nothing else from the side chat. Deleting a chat deletes its
+  side chats.
+
+- **The web UI fits a phone.** Below 700 pixels the left rail folds into a bar
+  at the top, and the panel sits under the chat.
+
+### Fixed
+
+- **The web UI keeps a chat's tool calls and notes after a server restart.** The
+  first time you opened a chat after a start, the page could drop its saved view
+  and draw the chat from its messages alone.
+
+- **A web reply that fails before its first word no longer repeats the previous
+  reply** when you open the chat again.
+
 ## v0.23.0 — Limited runs stay in their folders, and cost limits count sub-agents
 
 ### Changed

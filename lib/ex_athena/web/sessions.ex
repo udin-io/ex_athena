@@ -16,6 +16,7 @@ defmodule ExAthena.Web.Sessions do
 
   alias ExAthena.Chat.Permission
   alias ExAthena.Chats
+  alias ExAthena.Chats.Point
   alias ExAthena.Tuning
 
   @default_base_dir "~/.ex_athena/web"
@@ -142,7 +143,8 @@ defmodule ExAthena.Web.Sessions do
         fields = data |> record_fields() |> Map.put(:forked_from, %{chat: id, step: nil})
 
         with {:ok, %{id: new_id}} <- Chats.create(fields),
-             :ok <- save(%{data | id: new_id}) do
+             :ok <- save(%{data | id: new_id}),
+             :ok <- Chats.copy_points(id, new_id) do
           {:moved, new_id}
         end
 
@@ -310,7 +312,7 @@ defmodule ExAthena.Web.Sessions do
     msg = %{
       id: msg_id,
       role: :assistant,
-      text: final_message_text(to_string(result.text || ""), result),
+      text: final_message_text(own_text(result), result),
       tool_events: [],
       status: status,
       ex_snapshot: result.messages
@@ -320,6 +322,15 @@ defmodule ExAthena.Web.Sessions do
   rescue
     _ -> :ok
   end
+
+  # `result.text` is the last text of the whole conversation. A run that failed
+  # before its first word left the person's message last, and the text is then
+  # the previous reply.
+  defp own_text(%{messages: [_ | _] = messages, text: text}) do
+    if match?(%{role: :user}, List.last(messages)), do: "", else: to_string(text || "")
+  end
+
+  defp own_text(%{text: text}), do: to_string(text || "")
 
   @doc """
   Load a full session by id: the record's messages and header, with the
@@ -466,7 +477,24 @@ defmodule ExAthena.Web.Sessions do
           ""
       end
 
-    %{id: uuid, role: :user, text: text, images: [], tool_events: [], status: nil}
+    message = %{
+      id: uuid,
+      role: :user,
+      text: Point.without_decisions(text),
+      images: [],
+      tool_events: [],
+      status: nil
+    }
+
+    # What came along from side chats is drawn apart from what the person typed.
+    case Point.decisions_in(text) do
+      [] ->
+        message
+
+      found ->
+        decisions = for {label, line} <- found, do: %{label: label, conclusion: line}
+        Map.merge(message, %{decisions: decisions, sent: text})
+    end
   end
 
   defp parse_time(iso) when is_binary(iso) do
@@ -478,10 +506,31 @@ defmodule ExAthena.Web.Sessions do
 
   defp parse_time(_), do: DateTime.utc_now()
 
-  @doc "Delete a chat: its record and the web UI's cached view of it."
+  @doc """
+  The record step at the end of `ex_messages`: the record's history must start
+  with exactly these messages.
+  """
+  @spec record_step(String.t(), [struct()]) :: {:ok, String.t()} | :none
+  def record_step(id, ex_messages) do
+    k = length(ex_messages)
+
+    with true <- k > 0,
+         {:ok, chat} <- Chats.load(id),
+         true <- Enum.take(chat.messages, k) == Enum.map(ex_messages, &Chats.as_saved/1),
+         %{uuid: uuid} <- Enum.at(chat.steps, k - 1) do
+      {:ok, uuid}
+    else
+      _ -> :none
+    end
+  end
+
+  @doc "Delete a chat and its side chats: their records and cached views."
   @spec delete(String.t()) :: :ok | {:error, term()}
   def delete(id) do
+    side_chats = Chats.side_chats(id)
+
     with :ok <- Chats.delete(id) |> ok_if_missing() do
+      Enum.each(side_chats, &File.rm(cache_path(&1)))
       File.rm(cache_path(id)) |> ok_if_missing()
     end
   end
@@ -584,12 +633,26 @@ defmodule ExAthena.Web.Sessions do
 
   defp read_cache(path) do
     with {:ok, bin} <- File.read(path),
-         data when is_map(data) <- :erlang.binary_to_term(bin, [:safe]) do
+         {:ok, data} when is_map(data) <- decode_cache(bin) do
       {:ok, data}
     else
       _ -> :error
     end
+  end
+
+  # `:safe` refuses an atom this VM has not met, and a module's atoms arrive
+  # when it loads. Just after a start most modules are not loaded yet, so a good
+  # cache was thrown away. Loading them once settles it.
+  defp decode_cache(bin) do
+    with :error <- decode_known(bin) do
+      for module <- Application.spec(:ex_athena, :modules) || [], do: Code.ensure_loaded(module)
+      decode_known(bin)
+    end
+  end
+
+  defp decode_known(bin) do
+    {:ok, :erlang.binary_to_term(bin, [:safe])}
   rescue
-    _ -> :error
+    ArgumentError -> :error
   end
 end
