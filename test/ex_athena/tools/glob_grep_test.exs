@@ -87,6 +87,16 @@ defmodule ExAthena.Tools.GlobGrepTest do
     assert output =~ "(no matches)"
   end
 
+  # With ripgrep, such a pattern used to be read as one of its options.
+  @tag :sensitive
+  test "Grep searches for a pattern that starts with a dash as text", %{ctx: ctx} do
+    File.write!(Path.join(ctx.cwd, "flow.ex"), "case x do\n  1 -> :ok\nend\n")
+
+    assert {:ok, output, ui} = Grep.execute(%{"pattern" => "-> :ok"}, ctx)
+    assert output =~ "flow.ex:2:  1 -> :ok"
+    assert ui.payload.count == 1
+  end
+
   test "Grep requires pattern", %{ctx: ctx} do
     assert {:error, :missing_pattern} = Grep.execute(%{}, ctx)
   end

@@ -51,6 +51,31 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   turn is left.** It used to get one more turn, which made a finished run end
   with a limit error.
 
+### Security
+
+- **`grep` searches for a pattern that starts with a dash as text**
+  ([#390](https://github.com/udin-io/ex_athena/issues/390)). On a machine with
+  ripgrep, the tool gave the agent's pattern to ripgrep as a plain argument, so
+  a pattern such as `-> :ok` was read as an option and found nothing. An option
+  can also name a file, and `allowed_roots` and `confine: true` did not apply to
+  that file. The pattern can no longer be read as an option.
+
+- **The read-only check for `gh` lists the commands it allows**
+  ([#390](https://github.com/udin-io/ex_athena/issues/390)). It covers the `gh`
+  tool and `bash` in the read-only phase. The check looked at the second word
+  alone, so a command that sends data or changes something on GitHub could pass
+  as a read-only one.
+
+  It now allows the read verbs of `issue`, `pr`, `repo`, `release`, `run`,
+  `workflow`, `label`, `gist`, `project`, `ruleset`, `cache`, `org`,
+  `discussion` and `variable`, plus `search`, `status` and `auth status` without
+  its token flag. Every other
+  command is refused, and so is a flag before the subcommand. Write
+  `gh issue list --repo owner/name`, with the flags last.
+
+- **The read-only phase refuses three more options that run a program**:
+  `--hostname-bin` of `rg`, and `--pager` of `ack` and `ag`.
+
 ## v0.22.3 — Installs without Phoenix
 
 ### Fixed
