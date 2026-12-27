@@ -78,8 +78,10 @@ defmodule ExAthena.Tools.Grep do
 
   defp rg_grep(rg, pattern, glob, cwd, max, include_artifacts) do
     # Pass `.` explicitly — rg hangs on stdin when it can't detect a path arg
-    # and runs under Port.
-    base_args = ["--no-heading", "--line-number", "--max-count", to_string(max), pattern, "."]
+    # and runs under Port. `-e` and `--` keep the model's pattern from being read
+    # as an option, which could name files the search must not reach.
+    base_args =
+      ["--no-heading", "--line-number", "--max-count", to_string(max), "-e", pattern, "--", "."]
 
     args =
       base_args
@@ -163,7 +165,7 @@ defmodule ExAthena.Tools.Grep do
   end
 
   defp maybe_prepend_glob(args, nil), do: args
-  defp maybe_prepend_glob(args, glob), do: ["--glob", glob | args]
+  defp maybe_prepend_glob(args, glob), do: ["--glob=" <> glob | args]
 
   defp prepend_artifact_excludes(args, true), do: args
 

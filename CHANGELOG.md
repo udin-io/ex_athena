@@ -51,6 +51,15 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   turn is left.** It used to get one more turn, which made a finished run end
   with a limit error.
 
+### Security
+
+- **`grep` searches for a pattern that starts with a dash as text**
+  ([#390](https://github.com/udin-io/ex_athena/issues/390)). On a machine with
+  ripgrep, the tool gave the agent's pattern to ripgrep as a plain argument, so
+  a pattern such as `-> :ok` was read as an option and found nothing. An option
+  can also name a file, and `allowed_roots` and `confine: true` did not apply to
+  that file. The pattern can no longer be read as an option.
+
 ## v0.22.3 — Installs without Phoenix
 
 ### Fixed
