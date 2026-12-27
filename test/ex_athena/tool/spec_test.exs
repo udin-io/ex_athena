@@ -91,6 +91,8 @@ defmodule ExAthena.Tool.SpecTest do
       assert spec.name == "fake_mod"
       assert spec.description == "A fake module tool"
       assert spec.schema == %{type: "object", properties: %{}, required: []}
+      assert is_nil(spec.mcp_server)
+      assert is_nil(spec.mcp_tool_name)
     end
 
     test "parallel_safe? is true when module implements it returning true" do
@@ -102,12 +104,6 @@ defmodule ExAthena.Tool.SpecTest do
       spec = Spec.from_module(FakeModToolNoParallel)
       assert spec.parallel_safe? == false
     end
-
-    test "mcp fields are nil for module spec" do
-      spec = Spec.from_module(FakeModTool)
-      assert is_nil(spec.mcp_server)
-      assert is_nil(spec.mcp_tool_name)
-    end
   end
 
   describe "from_mcp/2" do
@@ -117,43 +113,15 @@ defmodule ExAthena.Tool.SpecTest do
       "inputSchema" => %{"type" => "object", "properties" => %{}, "required" => []}
     }
 
-    test "builds spec with namespaced name" do
+    test "builds an mcp spec with a namespaced name from the tool map" do
       spec = Spec.from_mcp(@tool_map, "myserver")
       assert spec.name == "myserver_bash"
-    end
-
-    test "retains original tool name as mcp_tool_name" do
-      spec = Spec.from_mcp(@tool_map, "myserver")
       assert spec.mcp_tool_name == "bash"
-    end
-
-    test "stores server name" do
-      spec = Spec.from_mcp(@tool_map, "myserver")
       assert spec.mcp_server == "myserver"
-    end
-
-    test "kind is :mcp" do
-      spec = Spec.from_mcp(@tool_map, "myserver")
       assert spec.kind == :mcp
-    end
-
-    test "module is nil" do
-      spec = Spec.from_mcp(@tool_map, "myserver")
       assert is_nil(spec.module)
-    end
-
-    test "parallel_safe? is false (MCP tools are never assumed read-only)" do
-      spec = Spec.from_mcp(@tool_map, "myserver")
       assert spec.parallel_safe? == false
-    end
-
-    test "copies description" do
-      spec = Spec.from_mcp(@tool_map, "myserver")
       assert spec.description == "Run a bash command"
-    end
-
-    test "uses inputSchema as schema" do
-      spec = Spec.from_mcp(@tool_map, "myserver")
       assert spec.schema == %{"type" => "object", "properties" => %{}, "required" => []}
     end
   end
