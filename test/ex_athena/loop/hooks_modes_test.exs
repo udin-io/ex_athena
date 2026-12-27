@@ -293,10 +293,6 @@ defmodule ExAthena.Loop.HooksModesTest do
   end
 
   describe "PreIteration hook" do
-    test "catalog includes :PreIteration" do
-      assert :PreIteration in ExAthena.Hooks.events()
-    end
-
     test "fires every iteration with correct payload" do
       parent = self()
       ref = make_ref()

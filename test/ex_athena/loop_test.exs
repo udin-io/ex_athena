@@ -72,6 +72,8 @@ defmodule ExAthena.LoopTest do
 
     assert result.text == "no tools needed"
     assert result.iterations == 0
+    assert result.finish_reason == :stop
+    assert ExAthena.Result.success?(result)
   end
 
   test "max_iterations: :infinity never trips the iteration cap", %{dir: dir} do
@@ -198,7 +200,7 @@ defmodule ExAthena.LoopTest do
 
     responder = fn _req -> loop_response end
 
-    assert {:ok, %ExAthena.Result{finish_reason: :error_max_turns, iterations: 3}} =
+    assert {:ok, %ExAthena.Result{finish_reason: :error_max_turns, iterations: 3} = result} =
              Loop.run("spin",
                provider: :mock,
                mock: [responder: responder],
@@ -206,6 +208,8 @@ defmodule ExAthena.LoopTest do
                tools: [ExAthena.Tools.Glob],
                max_iterations: 3
              )
+
+    assert ExAthena.Result.category(result) == :capacity
   end
 
   test "permission denial returns tool_result with error, loop continues", %{dir: dir} do
