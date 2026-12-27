@@ -8,6 +8,7 @@ if ExAthena.Web.Packages.installed?() do
     alias ExAthena.Orchestrator.AgentInfo
     alias ExAthena.Web.FileLinks
     alias ExAthena.Web.Markdown
+    alias ExAthena.Web.RunOptions
     alias ExAthena.Web.Sessions
     alias ExAthena.Web.{Trace, TraceComponents}
     alias Phoenix.LiveView.JS
@@ -838,7 +839,7 @@ if ExAthena.Web.Packages.installed?() do
     def handle_event("set_queue_slots", %{"value" => value}, socket) do
       case Integer.parse(value) do
         {n, _} when n > 0 ->
-          provider_atom = safe_atom(socket.assigns.provider, :llamacpp)
+          provider_atom = RunOptions.provider_atom(socket.assigns.provider, :llamacpp)
           :ok = ExAthena.Config.set_request_queue_max_depth(provider_atom, n)
           {:noreply, assign(socket, queue_slots: n)}
 
@@ -3446,10 +3447,8 @@ if ExAthena.Web.Packages.installed?() do
     defp start_agent_run(socket, text) do
       session_id = socket.assigns.session_id
       provider = socket.assigns.provider
-      model = socket.assigns.model
       permission = Permission.parse(socket.assigns.permission)
       images = socket.assigns.pending_images
-      provider_session_id = socket.assigns.provider_session_id
 
       image_data_urls =
         Enum.map(images, fn %{data: d, media_type: t} -> "data:#{t};base64,#{d}" end)
@@ -3491,33 +3490,16 @@ if ExAthena.Web.Packages.installed?() do
       # (:on_event, :assigns ask_user, :coordinator) so they target the stable
       # per-session server, not this LiveView pid (which dies on a reconnect).
       run_opts =
-        [
-          provider: safe_atom(provider, :llamacpp),
-          messages: ex_messages,
-          tools: ExAthena.Tools.builtins() ++ [ExAthena.Tools.AskUser],
-          # Conclusion summarizer is OFF for local thinking models: exo/Qwen3.5
-          # ignore `/no_think` and req_llm's OpenAI path can't forward
-          # `enable_thinking: false`, so the micro-call spends its whole budget
-          # inside <think> and returns a fragment the quality gate discards. The
-          # quality-gated raw thinking blob is already a good conclusion.
-          #
-          # Newer stacks can turn thinking off properly: Ollama 0.32 forwards
-          # `reasoning_effort` on its OpenAI endpoint (verified with qwen3.8 —
-          # `none` returns no reasoning at all). Set it in the settings modal;
-          # once that is the norm this summarizer can be reconsidered.
-          conclusion_summarizer: false,
-          timeout_ms: 24 * 60 * 60 * 1000
-        ]
-        |> maybe_put_model(model)
-        |> maybe_put_resume(provider_session_id)
-        # The chat's id, so the file history each edit writes lines up with the
-        # saved chat a rewind reads (ExAthena.Chats.rewind/3).
-        |> Keyword.put(:session_id, session_id)
-        |> apply_base_url(provider)
-        |> maybe_put_cwd(socket.assigns.cwd)
-        # Confine filesystem/bash/web access to the opened project by default
-        # (override with EX_ATHENA_CONFINE=0).
-        |> Keyword.put(:confine, ExAthena.confine_default?())
+        RunOptions.build(
+          socket.assigns,
+          [
+            messages: ex_messages,
+            tools: ExAthena.Tools.builtins() ++ [ExAthena.Tools.AskUser],
+            # The chat's id, so the file history each edit writes lines up with
+            # the saved chat a rewind reads (ExAthena.Chats.rewind/3).
+            session_id: session_id
+          ] ++ RunOptions.resume(socket.assigns.provider_session_id)
+        )
 
       started_at = DateTime.utc_now()
       started_mono = System.monotonic_time(:millisecond)
@@ -4414,7 +4396,7 @@ if ExAthena.Web.Packages.installed?() do
     # Fail-soft overall: the dropdown falls back to free-text entry, and an error
     # here must not take the LiveView down.
     defp fetch_models(provider) when is_binary(provider) and provider != "" do
-      case safe_atom(provider, nil) do
+      case RunOptions.provider_atom(provider, nil) do
         nil ->
           []
 
@@ -4444,7 +4426,7 @@ if ExAthena.Web.Packages.installed?() do
     end
 
     defp default_model(provider) do
-      atom = safe_atom(provider, :llamacpp)
+      atom = RunOptions.provider_atom(provider, :llamacpp)
 
       Application.get_env(:ex_athena, atom, [])[:model] ||
         spec_default_model(atom) ||
@@ -4470,26 +4452,6 @@ if ExAthena.Web.Packages.installed?() do
       |> Enum.take(Tuning.get(:ui, :model_results_cap, @model_results_cap))
     end
 
-    defp apply_base_url(opts, "llamacpp") do
-      configured = Application.get_env(:ex_athena, :llamacpp, [])[:base_url]
-      Keyword.put_new(opts, :base_url, configured || "http://localhost:8080")
-    end
-
-    defp apply_base_url(opts, "ollama") do
-      configured = Application.get_env(:ex_athena, :ollama, [])[:base_url]
-      Keyword.put_new(opts, :base_url, configured || "http://localhost:11434")
-    end
-
-    defp apply_base_url(opts, "exo") do
-      configured = Application.get_env(:ex_athena, :exo, [])[:base_url]
-      Keyword.put_new(opts, :base_url, configured || "http://localhost:52415")
-    end
-
-    defp apply_base_url(opts, _), do: opts
-
-    defp maybe_put_model(opts, m) when is_binary(m) and m != "", do: Keyword.put(opts, :model, m)
-    defp maybe_put_model(opts, _), do: opts
-
     defp toggle_member(set, key) do
       if MapSet.member?(set, key), do: MapSet.delete(set, key), else: MapSet.put(set, key)
     end
@@ -4497,14 +4459,14 @@ if ExAthena.Web.Packages.installed?() do
     # Current request-queue slot cap for the (string) provider selection.
     defp current_queue_slots(provider) when is_binary(provider) do
       provider
-      |> safe_atom(:llamacpp)
+      |> RunOptions.provider_atom(:llamacpp)
       |> ExAthena.Config.request_queue_max_depth()
     end
 
     # GPU gate pressure for the Overview header. Computed on coordinator
     # updates (≤ ~4/s) — never inside render.
     defp gpu_stats(provider) when is_binary(provider) do
-      atom = safe_atom(provider, :llamacpp)
+      atom = RunOptions.provider_atom(provider, :llamacpp)
 
       %{
         provider: atom,
@@ -4512,23 +4474,6 @@ if ExAthena.Web.Packages.installed?() do
         max: ExAthena.Config.request_queue_max_depth(atom),
         waiting: ExAthena.RequestQueue.waiting_count(atom)
       }
-    end
-
-    # Continue the provider-side conversation (e.g. a Claude Code CLI session)
-    # captured from the previous Result. Providers without server-side session
-    # state never populate it, so this stays provider-agnostic.
-    defp maybe_put_resume(opts, sid) when is_binary(sid) and sid != "",
-      do: Keyword.put(opts, :resume, sid)
-
-    defp maybe_put_resume(opts, _), do: opts
-
-    defp maybe_put_cwd(opts, cwd) when is_binary(cwd), do: Keyword.put(opts, :cwd, cwd)
-    defp maybe_put_cwd(opts, _), do: opts
-
-    defp safe_atom(str, default) when is_binary(str) do
-      String.to_existing_atom(str)
-    rescue
-      _ -> default
     end
 
     defp unique_id, do: :crypto.strong_rand_bytes(6) |> Base.encode16(case: :lower)
