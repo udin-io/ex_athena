@@ -14,6 +14,7 @@ if ExAthena.Web.Packages.installed?() do
           <title>ExAthena</title>
           <link rel="stylesheet" href="/assets/app.css" />
           <link rel="stylesheet" href="/assets/trace.css" />
+          <link rel="stylesheet" href="/assets/points.css" />
           <link rel="stylesheet" href="/assets/vendor/xterm/xterm.css" />
           <script src="/assets/vendor/xterm/xterm.js"></script>
           <script src="/assets/vendor/xterm/addon-fit.js"></script>
@@ -34,6 +35,7 @@ if ExAthena.Web.Packages.installed?() do
           <script type="module">
             import {Socket} from "phoenix"
             import {LiveSocket} from "phoenix_live_view"
+            import {SelectionBar} from "/assets/points.js"
 
             // ── LiveView hooks ─────────────────────────────────────────────────
             const THEME_KEY = "ex_athena.theme"
@@ -55,6 +57,7 @@ if ExAthena.Web.Packages.installed?() do
               ".msg, .msg-body, .msg-thinking, .tool-events, .detail-entry"
 
             const Hooks = {
+              SelectionBar,
               ThemeToggle: {
                 mounted() {
                   const input = this.el.querySelector("input[type=checkbox]")
@@ -290,6 +293,8 @@ if ExAthena.Web.Packages.installed?() do
                   this.el.addEventListener("keydown", e => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault()
+                      // Nothing can take the message now; it stays typed.
+                      if (this.el.dataset.hold === "true") return
                       this.el.closest("form").dispatchEvent(
                         new Event("submit", {bubbles: true, cancelable: true})
                       )
@@ -297,12 +302,17 @@ if ExAthena.Web.Packages.installed?() do
                     }
                   })
                   // When the run pauses to ask a question, focus the input so the
-                  // user can answer immediately.
-                  this.handleEvent("focus-chat-input", () => {
+                  // user can answer immediately. Every box on the page hears
+                  // these events; one that names no target is for the main chat.
+                  const mine = (target) =>
+                    target ? target === this.el.id : this.el.id === "chat-input"
+                  this.handleEvent("focus-chat-input", ({target}) => {
+                    if (!mine(target)) return
                     setTimeout(() => this.el.focus(), 0)
                   })
                   // A message the run never took comes back to the composer.
-                  this.handleEvent("restore-chat-input", ({text}) => {
+                  this.handleEvent("restore-chat-input", ({target, text}) => {
+                    if (!mine(target)) return
                     this.el.value = this.el.value ? text + "\n\n" + this.el.value : text
                     setTimeout(() => this.el.focus(), 0)
                   })

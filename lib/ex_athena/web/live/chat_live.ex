@@ -2,14 +2,22 @@ if ExAthena.Web.Packages.installed?() do
   defmodule ExAthena.Web.Live.ChatLive do
     use Phoenix.LiveView
 
+    on_mount ExAthena.Web.Live.ChatPoints
+
+    import ExAthena.Web.ChatComponents, only: [ask_card: 1]
+
     alias ExAthena.Chat.Permission
+    alias ExAthena.Chats.Point
     alias ExAthena.Messages
     alias ExAthena.Messages.ContentPart
     alias ExAthena.Orchestrator.AgentInfo
     alias ExAthena.Web.FileLinks
+    alias ExAthena.Web.Live.ChatPoints
     alias ExAthena.Web.Markdown
+    alias ExAthena.Web.PointsComponents
     alias ExAthena.Web.RunOptions
     alias ExAthena.Web.Sessions
+    alias ExAthena.Web.SideChat
     alias ExAthena.Web.{Trace, TraceComponents}
     alias Phoenix.LiveView.JS
     alias ExAthena.Tuning
@@ -120,8 +128,8 @@ if ExAthena.Web.Packages.installed?() do
           # The assistant message id that streaming events are currently
           # attributed to. Set in start_agent_run; cleared in :athena_done.
           pending_assistant_msg_id: nil,
-          # Details pane: tabbed (:overview | :log | :trace | :git | :terminal |
-          # :files) plus a visibility toggle.
+          # Details pane: tabbed (:overview | :points | :log | :trace | :git |
+          # :terminal | :files) plus a visibility toggle.
           details_tab: :overview,
           # Trace tab (issue 352): each helper's journal records, read when the
           # tab opens and on each autosave tick while it shows, and the mark
@@ -178,7 +186,8 @@ if ExAthena.Web.Packages.installed?() do
           # Pid bookkeeping retained for legacy assigns; run control now flows
           # through RunServer keyed by session_id, not a captured task pid.
           streaming_task_pid: nil,
-          error: nil
+          error: nil,
+          points: ChatPoints.empty()
         )
 
       socket =
@@ -198,6 +207,10 @@ if ExAthena.Web.Packages.installed?() do
 
     @impl true
     def handle_params(params, _uri, socket) do
+      # Each move to another chat patches the address, so the points of every
+      # chat load here.
+      socket = ChatPoints.load(socket)
+
       # Stamp the stable session id into the URL once connected so a websocket
       # reconnect re-mounts with it (and can re-attach to a running RunServer).
       if is_nil(params["session_id"]) and connected?(socket) do
@@ -930,6 +943,7 @@ if ExAthena.Web.Packages.installed?() do
     end
 
     def handle_event("delete_session", %{"id" => id}, socket) do
+      Enum.each(ExAthena.Chats.side_chats(id), &SideChat.stop/1)
       Sessions.delete(id)
       {:noreply, assign(socket, sessions: Sessions.list())}
     end
@@ -954,11 +968,15 @@ if ExAthena.Web.Packages.installed?() do
             end
 
           # The shared record forks too, so the copy names the chat it came from.
+          old_id = socket.assigns.session_id
+
+          forked =
+            with {:ok, step} <- Sessions.record_step(old_id, ex_messages),
+                 do: ExAthena.Chats.fork(old_id, step: step)
+
           new_id =
-            with {:ok, step} <- record_step(socket.assigns.session_id, ex_messages),
-                 {:ok, %{id: id}} <- ExAthena.Chats.fork(socket.assigns.session_id, step: step) do
-              id
-            else
+            case forked do
+              {:ok, %{id: id}} -> id
               _ -> unique_id()
             end
 
@@ -989,6 +1007,11 @@ if ExAthena.Web.Packages.installed?() do
              record_version: nil
            )
            |> save_session()
+           |> tap(fn _socket ->
+             # A record fork brought its points along; a copy made any other
+             # way gets them here.
+             unless match?({:ok, _}, forked), do: ExAthena.Chats.copy_points(old_id, new_id)
+           end)
            |> push_session_url()}
       end
     end
@@ -1001,7 +1024,7 @@ if ExAthena.Web.Packages.installed?() do
            n when is_integer(n) <- Enum.find_index(a.messages, &(&1.id == msg_id)),
            kept = Enum.take(a.messages, n + 1),
            ex_messages = snapshot_up_to(kept, a.ex_messages),
-           {:ok, step} <- record_step(a.session_id, ex_messages),
+           {:ok, step} <- Sessions.record_step(a.session_id, ex_messages),
            {:ok, result} <- ExAthena.Chats.rewind(a.session_id, step) do
         {:noreply,
          socket
@@ -1058,7 +1081,7 @@ if ExAthena.Web.Packages.installed?() do
     end
 
     def handle_event("switch_details_tab", %{"tab" => tab}, socket)
-        when tab in ~w(overview log trace git terminal files) do
+        when tab in ~w(overview points log trace git terminal files) do
       tab = String.to_existing_atom(tab)
 
       git_diff =
@@ -1364,6 +1387,9 @@ if ExAthena.Web.Packages.installed?() do
     # Messages the run never took (or took, then lost to a Stop): off the
     # thread, back into the composer.
     def handle_info({:athena_unsent, texts}, socket) do
+      # The conclusions that went along are due again with the next message.
+      texts = Enum.map(texts, &Point.without_decisions/1)
+
       messages =
         Enum.reject(socket.assigns.messages, fn m ->
           Map.get(m, :waiting) == true or (Map.get(m, :mid_run) == true and m.text in texts)
@@ -1638,7 +1664,7 @@ if ExAthena.Web.Packages.installed?() do
         <% end %>
 
         <%!-- Sidebar --%>
-        <aside class="sidebar">
+        <aside class="sidebar" id="sidebar">
           <div class="sidebar-logo">
             <div class="sidebar-logo-brand">
               <img class="sidebar-logo-img" src="/assets/exathena-logo.png" alt="ExAthena logo" />
@@ -1646,6 +1672,14 @@ if ExAthena.Web.Packages.installed?() do
             </div>
             <button class="btn-plus" phx-click="show_modal" title="New session">+</button>
             <button class="btn-plus" phx-click="show_settings" title="Settings">⚙</button>
+            <%!-- Shown on a phone only, where the rest of the rail folds away. --%>
+            <button
+              type="button"
+              class="btn-plus sidebar-more"
+              phx-click={Phoenix.LiveView.JS.toggle_class("sidebar--open", to: "#sidebar")}
+              title="Model, folder and chats"
+              aria-label="Show the model, the folder and the chats"
+            >☰</button>
           </div>
           <div class="theme-row" id="theme-toggle" phx-hook="ThemeToggle">
             <span class="theme-icon">☀</span>
@@ -1924,6 +1958,7 @@ if ExAthena.Web.Packages.installed?() do
               details_stream={@details_stream}
               chat_expanded={@chat_expanded}
               file_links={@file_links}
+              points={ChatPoints.for_chat(@points, @session_id)}
             />
 
             <%= if @streaming do %>
@@ -1951,6 +1986,7 @@ if ExAthena.Web.Packages.installed?() do
                 content) and be ignored by the server, or the next streamed
                 token's diff would delete the pill the hook just built. --%>
           <div class="jump-slot" id="messages-jump" phx-update="ignore"></div>
+          <PointsComponents.selection_bar />
 
           <%= if @show_details do %>
             <div class="chat-divider" id="chat-divider" aria-label="Resize panes" role="separator"></div>
@@ -1962,6 +1998,12 @@ if ExAthena.Web.Packages.installed?() do
                   phx-click="switch_details_tab"
                   phx-value-tab="overview"
                 >Overview</button>
+                <button
+                  class={tab_class(@details_tab, :points)}
+                  phx-click="switch_details_tab"
+                  phx-value-tab="points"
+                  id="details-tab-points"
+                ><PointsComponents.tab_label points={ChatPoints.for_chat(@points, @session_id).list} /></button>
                 <button
                   class={tab_class(@details_tab, :log)}
                   phx-click="switch_details_tab"
@@ -2062,6 +2104,9 @@ if ExAthena.Web.Packages.installed?() do
                         </div>
                     <% end %>
                   </div>
+                <% :points -> %>
+                  <%!-- Body rendered by the panel below, kept mounted so a
+                        half-typed side chat message survives a tab switch. --%>
                 <% :terminal -> %>
                   <%!-- Body rendered by the persistent panel below (kept
                         mounted across tab switches so xterm state survives). --%>
@@ -2094,30 +2139,21 @@ if ExAthena.Web.Packages.installed?() do
                 active={@active_terminal}
                 visible={@details_tab == :terminal}
               />
+              <PointsComponents.panel
+                socket={assigns[:socket]}
+                points={ChatPoints.for_chat(@points, @session_id)}
+                visible={@details_tab == :points}
+              />
             </div>
           <% end %>
 
           <div class="input-bar" id="image-input-bar" phx-hook="ImageInput">
-            <%= if @awaiting_question do %>
-              <div class="ask-user">
-                <div class="ask-user-head">
-                  <span class="ask-user-icon">?</span>
-                  <span class="ask-user-label">ExAthena is asking</span>
-                </div>
-                <div class="ask-user-question">{@awaiting_question.question}</div>
-                <%= if @awaiting_question.options not in [nil, []] do %>
-                  <div class="ask-user-options">
-                    <button
-                      :for={opt <- @awaiting_question.options}
-                      type="button"
-                      class="ask-user-option"
-                      phx-click="answer_option"
-                      phx-value-option={opt}
-                    >{opt}</button>
-                  </div>
-                <% end %>
-              </div>
-            <% end %>
+            <.ask_card :if={@awaiting_question} question={@awaiting_question} />
+            <PointsComponents.waiting
+              points={ChatPoints.for_chat(@points, @session_id).list}
+              history={@ex_messages}
+              messages={@messages}
+            />
             <%= if @pending_images != [] do %>
               <div class="img-preview-bar">
                 <div
@@ -2466,6 +2502,7 @@ if ExAthena.Web.Packages.installed?() do
         <%= if @msg.text != "" do %>
           <div class="msg-body">{@msg.text}</div>
         <% end %>
+        <PointsComponents.carried message={@msg} />
       </div>
       """
     end
@@ -2474,7 +2511,7 @@ if ExAthena.Web.Packages.installed?() do
       assigns = assign(assigns, :items, message_items(assigns.details_stream, assigns.msg.id))
 
       ~H"""
-      <div class="msg msg--assistant">
+      <div class="msg msg--assistant" data-reply-id={@msg.id}>
         <div class="msg-role">
           assistant
           <button class="btn-fork" phx-click="fork_at" phx-value-msg_id={@msg.id} title="Fork conversation from here">
@@ -2490,6 +2527,16 @@ if ExAthena.Web.Packages.installed?() do
           >
             ↶ rewind
           </button>
+          <button
+            :if={ChatPoints.long?(ChatPoints.reply_text(@msg, @details_stream))}
+            class="btn-fork"
+            phx-click="points_find"
+            phx-value-msg_id={@msg.id}
+            disabled={@points.finding != nil}
+            title="List the separate points of this reply, to take them one at a time"
+          >
+            {if @points.finding == @msg.id, do: "Finding the points…", else: "Find the points"}
+          </button>
         </div>
         <%= if @items == [] do %>
           <div class="msg-body md" id={"md-#{@msg.id}"}>{Markdown.render(@msg.text, links: @file_links)}</div>
@@ -2503,6 +2550,7 @@ if ExAthena.Web.Packages.installed?() do
             file_links={@file_links}
           />
         <% end %>
+        <PointsComponents.conclusions points={@points.list} message={@msg} />
         <%= if @msg.status do %>
           <div class="msg-footer">
             iter={@msg.status.iterations} · {@msg.status.input_tokens}/{@msg.status.output_tokens} tok · ${format_cost(@msg.status.cost_usd)}
@@ -3462,18 +3510,22 @@ if ExAthena.Web.Packages.installed?() do
         status: nil
       }
 
+      # What the person settled in side chats goes along, in front of their text.
+      {sent, carried} = ChatPoints.with_decisions(socket, text)
+      user_msg = Map.merge(user_msg, carried)
+
       assistant_msg_id = unique_id()
 
       new_ex_msg =
         if images == [] do
-          Messages.user(text)
+          Messages.user(sent)
         else
           parts =
             Enum.map(images, fn %{data: data, media_type: type} ->
               ContentPart.image(Base.decode64!(data), type)
             end)
 
-          parts = if text != "", do: parts ++ [ContentPart.text(text)], else: parts
+          parts = if sent != "", do: parts ++ [ContentPart.text(sent)], else: parts
           Messages.user(parts)
         end
 
@@ -3616,20 +3668,11 @@ if ExAthena.Web.Packages.installed?() do
     defp approval?(_question), do: false
 
     defp queue_message(socket, text) do
-      case ExAthena.Web.RunServer.push_message(socket.assigns.session_id, text) do
-        :ok ->
-          msg = %{
-            id: unique_id(),
-            role: :user,
-            text: text,
-            images: [],
-            tool_events: [],
-            status: nil,
-            waiting: true,
-            mid_run: true
-          }
+      {sent, carried} = ChatPoints.with_decisions(socket, text)
 
-          update(socket, :messages, &(&1 ++ [msg]))
+      case ExAthena.Web.RunServer.push_message(socket.assigns.session_id, sent) do
+        :ok ->
+          update(socket, :messages, &(&1 ++ [text |> waiting_message() |> Map.merge(carried)]))
 
         {:error, :full} ->
           push_event(socket, "restore-chat-input", %{text: text})
@@ -3647,24 +3690,35 @@ if ExAthena.Web.Packages.installed?() do
     defp show_waiting(socket, texts) do
       shown = for %{waiting: true, text: t} <- socket.assigns.messages, do: t
 
-      waiting =
-        Enum.map(texts -- shown, fn text ->
-          %{
-            id: unique_id(),
-            role: :user,
-            text: text,
-            images: [],
-            tool_events: [],
-            status: nil,
-            waiting: true,
-            mid_run: true
-          }
+      # One shown message covers one queued text; the same text can wait twice.
+      {waiting, _shown} =
+        Enum.flat_map_reduce(texts, shown, fn sent, shown ->
+          text = Point.without_decisions(sent)
+
+          if text in shown,
+            do: {[], List.delete(shown, text)},
+            else: {[text |> waiting_message() |> Map.put(:sent, sent)], shown}
         end)
 
       update(socket, :messages, &(&1 ++ waiting))
     end
 
+    defp waiting_message(text) do
+      %{
+        id: unique_id(),
+        role: :user,
+        text: text,
+        images: [],
+        tool_events: [],
+        status: nil,
+        waiting: true,
+        mid_run: true
+      }
+    end
+
     defp mark_taken(messages, text) do
+      text = Point.without_decisions(text)
+
       case Enum.find_index(messages, &(Map.get(&1, :waiting) == true and &1.text == text)) do
         nil -> messages
         i -> List.update_at(messages, i, &Map.delete(&1, :waiting))
@@ -3824,22 +3878,6 @@ if ExAthena.Web.Packages.installed?() do
              error:
                "This chat moved on in another window and could not be copied, so nothing was sent. Open it again from the list."
            )}
-      end
-    end
-
-    # The record step for the end of `ex_messages`: the record's history must
-    # start with exactly these messages.
-    defp record_step(id, ex_messages) do
-      k = length(ex_messages)
-
-      with true <- k > 0,
-           {:ok, chat} <- ExAthena.Chats.load(id),
-           true <-
-             Enum.take(chat.messages, k) == Enum.map(ex_messages, &ExAthena.Chats.as_saved/1),
-           %{uuid: uuid} <- Enum.at(chat.steps, k - 1) do
-        {:ok, uuid}
-      else
-        _ -> :none
       end
     end
 
