@@ -91,7 +91,8 @@ defmodule ExAthena.Tools.Glob do
 
   defp clamp(_), do: Tuning.get(:tools, :glob_default_max, @default_max)
 
-  # When confined, drop matches that a `..` pattern resolved outside the roots.
+  # When confined, drop matches that a `..` or a symlink in the pattern led to
+  # outside the roots.
   defp confine(paths, nil), do: paths
 
   defp confine(paths, roots) when is_list(roots),

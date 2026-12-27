@@ -53,6 +53,29 @@ defmodule ExAthena.Tools.GlobGrepTest do
              Glob.execute(args, confined)
   end
 
+  @tag :sensitive
+  test "Glob confined to roots drops matches a link leads to outside", %{ctx: ctx} do
+    dir = ctx.cwd
+    outside = dir <> "_linked"
+    File.mkdir_p!(Path.join(outside, "deep"))
+    File.mkdir_p!(Path.join(dir, "sub/deep"))
+    File.write!(Path.join(outside, "secret.ex"), "x")
+    on_exit(fn -> File.rm_rf!(outside) end)
+
+    # `out/..` is the outside folder, and `in/..` is `sub`.
+    File.ln_s!(Path.join(outside, "deep"), Path.join(dir, "out"))
+    File.ln_s!(Path.join(dir, "sub/deep"), Path.join(dir, "in"))
+
+    args = %{"pattern" => "{in,out}/../*.ex", "include_artifacts" => true}
+
+    assert {:ok, unconfined, _} = Glob.execute(args, ctx)
+    assert unconfined =~ "secret.ex"
+
+    confined = ToolContext.new(cwd: dir, allowed_roots: [dir])
+    assert {:ok, found, %{payload: %{count: 1}}} = Glob.execute(args, confined)
+    assert found =~ "c.ex"
+  end
+
   test "Glob returns '(no matches)' on empty", %{ctx: ctx} do
     assert {:ok, "(no matches)", %{kind: :matches, payload: %{count: 0}}} =
              Glob.execute(%{"pattern" => "*.nope"}, ctx)
@@ -85,6 +108,16 @@ defmodule ExAthena.Tools.GlobGrepTest do
              Grep.execute(%{"pattern" => "zzzzzzzz"}, ctx)
 
     assert output =~ "(no matches)"
+  end
+
+  # With ripgrep, such a pattern used to be read as one of its options.
+  @tag :sensitive
+  test "Grep searches for a pattern that starts with a dash as text", %{ctx: ctx} do
+    File.write!(Path.join(ctx.cwd, "flow.ex"), "case x do\n  1 -> :ok\nend\n")
+
+    assert {:ok, output, ui} = Grep.execute(%{"pattern" => "-> :ok"}, ctx)
+    assert output =~ "flow.ex:2:  1 -> :ok"
+    assert ui.payload.count == 1
   end
 
   test "Grep requires pattern", %{ctx: ctx} do

@@ -308,7 +308,10 @@ defmodule ExAthena.PermissionsTest do
             "git ls-remote --upl=./evil.sh .",
             "sort --out=x f",
             "sort --compress=./evil.sh -S 1 f",
-            "rg --pr ./evil.sh x"
+            "rg --pr ./evil.sh x",
+            "rg --hostname-bin ./evil.sh x",
+            "ack --pager=./evil.sh x",
+            "ag --pager ./evil.sh x"
           ] do
         assert {:deny, %Denial{code: :phase_gated}} =
                  Permissions.check(call("bash", %{"command" => cmd}), ctx(:plan), %{}),

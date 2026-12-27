@@ -16,6 +16,7 @@ defmodule ExAthena.Tools.Grep do
 
   @behaviour ExAthena.Tool
 
+  alias ExAthena.ToolContext
   alias ExAthena.Tuning
 
   @default_max 200
@@ -62,29 +63,40 @@ defmodule ExAthena.Tools.Grep do
     glob = Map.get(args, "path_glob")
     include_artifacts = Map.get(args, "include_artifacts", false) == true
 
-    case System.find_executable("rg") do
-      # ripgrep runs `cd: cwd` over `.`, so it cannot escape the working tree.
-      nil -> elixir_grep(pattern, glob, cwd, max, include_artifacts, ctx.allowed_roots)
-      rg -> rg_grep(rg, pattern, glob, cwd, max, include_artifacts)
+    rg = System.find_executable("rg")
+
+    if rg && cwd_allowed?(ctx) do
+      rg_grep(rg, pattern, glob, cwd, max, include_artifacts, ToolContext.confined?(ctx))
+    else
+      elixir_grep(pattern, glob, cwd, max, include_artifacts, ctx.allowed_roots)
     end
   end
 
   def execute(_, _), do: {:error, :missing_pattern}
+
+  # ripgrep searches `.` from the cwd, and follows no symlink in a confined run.
+  # So every file it searches is inside the roots when the cwd is. The Elixir
+  # scan checks each file instead.
+  defp cwd_allowed?(%{allowed_roots: nil}), do: true
+  defp cwd_allowed?(ctx), do: ToolContext.within_roots?(ctx.cwd, ctx.allowed_roots)
 
   defp clamp(n) when is_integer(n) and n > 0,
     do: min(n, Tuning.get(:tools, :grep_hard_cap, @hard_cap))
 
   defp clamp(_), do: Tuning.get(:tools, :grep_default_max, @default_max)
 
-  defp rg_grep(rg, pattern, glob, cwd, max, include_artifacts) do
+  defp rg_grep(rg, pattern, glob, cwd, max, include_artifacts, confined?) do
     # Pass `.` explicitly — rg hangs on stdin when it can't detect a path arg
-    # and runs under Port.
-    base_args = ["--no-heading", "--line-number", "--max-count", to_string(max), pattern, "."]
+    # and runs under Port. `-e` and `--` keep the model's pattern from being read
+    # as an option, which could name files the search must not reach.
+    base_args =
+      ["--no-heading", "--line-number", "--max-count", to_string(max), "-e", pattern, "--", "."]
 
     args =
       base_args
       |> maybe_prepend_glob(glob)
       |> prepend_artifact_excludes(include_artifacts)
+      |> prepend_confinement(confined?)
 
     case System.cmd(rg, args, cd: cwd, stderr_to_stdout: true) do
       {output, 0} -> build_payload(pattern, take_lines(output, max))
@@ -162,8 +174,14 @@ defmodule ExAthena.Tools.Grep do
     {:ok, llm, ui}
   end
 
+  # ripgrep follows no symlink by default, but the host's ripgrep config can turn
+  # that on. It reads ignore files through links and from the folders above the
+  # cwd in any case, and its messages quote their lines.
+  defp prepend_confinement(args, true), do: ["--no-follow", "--no-ignore-messages" | args]
+  defp prepend_confinement(args, false), do: args
+
   defp maybe_prepend_glob(args, nil), do: args
-  defp maybe_prepend_glob(args, glob), do: ["--glob", glob | args]
+  defp maybe_prepend_glob(args, glob), do: ["--glob=" <> glob | args]
 
   defp prepend_artifact_excludes(args, true), do: args
 
@@ -205,11 +223,12 @@ defmodule ExAthena.Tools.Grep do
     end
   end
 
-  # When confined, drop files a `..` glob resolved outside the roots.
+  # When confined, drop files a `..` or a symlink in the glob led to outside the
+  # roots.
   defp confine(paths, nil), do: paths
 
   defp confine(paths, roots) when is_list(roots),
-    do: Enum.filter(paths, &ExAthena.ToolContext.within_roots?(&1, roots))
+    do: Enum.filter(paths, &ToolContext.within_roots?(&1, roots))
 
   defp artifact_path?(_path, _cwd, true), do: false
 

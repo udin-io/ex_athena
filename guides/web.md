@@ -105,7 +105,7 @@ a model, so it renders in an opaque origin with no access to your session.
   showing collapsible output previews. A message you send while the chat runs
   shows as waiting until the chat takes it at its next turn; one it never
   takes goes back into the message box.
-- **Details** (right) — tabs: Overview, Log (every tool call and result,
+- **Details** (right) — tabs: Overview, Points (below), Log (every tool call and result,
   thinking blocks and iteration markers), Trace (the session drawn over time,
   below), Git, Terminal and Files.
 - **Right panels** (optional, toggled via ⊟ / ± buttons) — color-coded diff
@@ -287,6 +287,7 @@ session is untouched.
 | **Files panel** | The **Files** tab in the right pane browses the open folder (artifact dirs like `deps/` and `node_modules/` hidden). Click a file to view it inline — binary files are flagged, and files over 2 MB are truncated with a notice. Every open file has a **↓** download link, and `.html` files add a **preview** toggle that renders the page in a sandboxed iframe. |
 | **File links** | A path a response names becomes a link when that file really exists inside the open folder — one click opens it in the Files tab, the **↓** beside it downloads it. Anything that only looks like a path (`Fudu.Accounts.TenantClaim`, a file that was never written, a path outside the folder) stays plain text. |
 | **Fork** | Snapshot any assistant message and branch the conversation from that point. |
+| **Points** | Select text in a reply, then **Discuss** it in a side chat or **Save point** for later. **Find the points** on a long reply fills the list for you. |
 | **Session recall** | Reload any past session; the full conversation and tool-call details restore instantly. |
 
 ## Tips

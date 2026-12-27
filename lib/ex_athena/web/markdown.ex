@@ -78,6 +78,16 @@ if ExAthena.Web.Packages.installed?() do
       {:safe, MDEx.to_html!(%{document | nodes: nodes}, sanitize: @sanitize)}
     end
 
+    @doc "The words of a Markdown text as the page shows them, with no markup."
+    @spec to_text(String.t()) :: String.t()
+    def to_text(markdown) do
+      markdown
+      |> render()
+      |> Phoenix.HTML.safe_to_string()
+      |> Floki.parse_fragment!()
+      |> Floki.text()
+    end
+
     # Replaces what the sanitizer cannot draw in time with plain text, before
     # any other step reads the tree.
     # `cells` is the running count of table cells drawn so far in this reply.

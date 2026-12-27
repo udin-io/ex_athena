@@ -7,6 +7,35 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- **The web UI lets you take a long reply one point at a time.** Select text in
+  a reply and a small bar offers "Discuss" and "Save point". A saved point goes
+  on a list in the new Points tab, which counts how many are done and stays with
+  the chat. Click a point to go back to its words. "Find the points" on a long
+  reply asks the model to fill the list, and you remove what you don't want.
+
+  "Discuss" opens a side chat in the right-hand panel, also while the main chat
+  replies. Its agent knows the chat up to that reply, stays on the one point and
+  can read files but change none. You close the point with one line, which the
+  agent drafts and you edit. The main agent gets that line with your next
+  message, and nothing else from the side chat. Deleting a chat deletes its
+  side chats.
+
+- **The web UI fits a phone.** Below 700 pixels the left rail folds into a bar
+  at the top, and the panel sits under the chat.
+
+### Fixed
+
+- **The web UI keeps a chat's tool calls and notes after a server restart.** The
+  first time you opened a chat after a start, the page could drop its saved view
+  and draw the chat from its messages alone.
+
+- **A web reply that fails before its first word no longer repeats the previous
+  reply** when you open the chat again.
+
+## v0.23.0 — Limited runs stay in their folders, and cost limits count sub-agents
+
 ### Changed
 
 - **`Result.cost_usd` and `Result.usage` now include every sub-agent**
@@ -50,6 +79,52 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A run that stops with steps open on its to-do list ends as it is when no
   turn is left.** It used to get one more turn, which made a finished run end
   with a limit error.
+
+### Security
+
+- **`grep` searches for a pattern that starts with a dash as text**
+  ([#390](https://github.com/udin-io/ex_athena/issues/390)). On a machine with
+  ripgrep, the tool gave the agent's pattern to ripgrep as a plain argument, so
+  a pattern such as `-> :ok` was read as an option and found nothing. An option
+  can also name a file, and `allowed_roots` and `confine: true` did not apply to
+  that file. The pattern can no longer be read as an option.
+
+- **The read-only check for `gh` lists the commands it allows**
+  ([#390](https://github.com/udin-io/ex_athena/issues/390)). It covers the `gh`
+  tool and `bash` in the read-only phase. The check looked at the second word
+  alone, so a command that sends data or changes something on GitHub could pass
+  as a read-only one.
+
+  It now allows the read verbs of `issue`, `pr`, `repo`, `release`, `run`,
+  `workflow`, `label`, `gist`, `project`, `ruleset`, `cache`, `org`,
+  `discussion` and `variable`, plus `search`, `status` and `auth status` without
+  its token flag. Every other
+  command is refused, and so is a flag before the subcommand. Write
+  `gh issue list --repo owner/name`, with the flags last.
+
+- **The read-only phase refuses three more options that run a program**:
+  `--hostname-bin` of `rg`, and `--pager` of `ack` and `ag`.
+
+- **A confined run no longer reaches a file outside its folders through a link
+  and `..`** ([#389](https://github.com/udin-io/ex_athena/issues/389)). After a
+  link, the system reads `..` as the folder above the link's target. The check
+  dropped the link and the `..` as text and saw a path inside the folder. So
+  `glob` listed such a file, and `grep` read it on a machine without ripgrep.
+  The same gap let every file tool follow a link whose own target goes through
+  another link and `..`. `ExAthena.ToolContext.within_roots?/2` now follows links
+  and `..` in the order the system does, and refuses a link whose target is not
+  valid UTF-8. Links that stay inside the allowed folders work as before. A
+  confined run whose `cwd` itself goes through a link and `..` now uses the
+  system's folder for every tool.
+
+- **`grep` with ripgrep follows no link in a confined run**, also when ripgrep's
+  own settings turn that on, and it checks that the working folder is allowed.
+  It no longer shows ripgrep's messages about ignore files, which quoted lines of
+  an ignore file outside the folders.
+
+- **`usage_rules` no longer lists or reads a rules file outside a confined run's
+  folders.** A link in `deps` could lead there. If your confined runs use a
+  `deps` folder that is a link, add its target to `allowed_roots`.
 
 ## v0.22.3 — Installs without Phoenix
 

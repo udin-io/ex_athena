@@ -113,6 +113,34 @@ defmodule ExAthena.Loop.SubagentInheritanceTest do
     end
   end
 
+  describe "a confined run whose working folder is written with a link and `..`" do
+    # `link/..` is the folder above the link's target. Every tool and the
+    # run's folder limit must mean that same folder.
+    test "searches and reads that folder", %{dir: dir} do
+      File.mkdir_p!(Path.join(dir, "project/app"))
+      File.write!(Path.join(dir, "project/notes.txt"), "needle here")
+      File.ln_s!(Path.join(dir, "project/app"), Path.join(dir, "link"))
+
+      for {tool, args} <- [
+            {"grep", %{"pattern" => "needle", "include_artifacts" => true}},
+            {"read", %{"path" => "notes.txt"}}
+          ] do
+        {:ok, result} =
+          Loop.run("go",
+            provider: :mock,
+            mock: [responder: child_responder(tool, args)],
+            tools: [ExAthena.Tools.Grep, ExAthena.Tools.Read],
+            cwd: Path.join(dir, "link/.."),
+            confine: true,
+            memory: false,
+            max_iterations: 3
+          )
+
+        assert inspect(result.messages) =~ "needle here"
+      end
+    end
+  end
+
   describe "confine-mode inheritance (sandbox fail-closed — issue #135)" do
     # The parent's assigns (inherited wholesale by the child) carry a finder
     # that reports NO sandbox helper installed, so the child's bash exercises
