@@ -73,6 +73,9 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   command is refused, and so is a flag before the subcommand. Write
   `gh issue list --repo owner/name`, with the flags last.
 
+- **The read-only phase refuses three more options that run a program**:
+  `--hostname-bin` of `rg`, and `--pager` of `ack` and `ag`.
+
 ## v0.22.3 — Installs without Phoenix
 
 ### Fixed

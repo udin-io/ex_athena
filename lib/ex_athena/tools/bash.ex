@@ -344,9 +344,13 @@ defmodule ExAthena.Tools.Bash do
     end)
   end
 
-  # `rg --pre <cmd>` runs a program on every file it searches.
+  # `rg --pre <cmd>` runs a program on every file it searches, and
+  # `--hostname-bin <cmd>` runs one to name the machine.
   defp command_read_only?("rg", rest),
-    do: not Enum.any?(rest, &guarded_long_flag?(&1, ["--pre", "--pre-glob"]))
+    do: not Enum.any?(rest, &guarded_long_flag?(&1, ["--pre", "--pre-glob", "--hostname-bin"]))
+
+  defp command_read_only?(pager, rest) when pager in ["ack", "ag"],
+    do: not Enum.any?(rest, &guarded_long_flag?(&1, ["--pager"]))
 
   # A second file operand is where `uniq` and `xxd` write.
   defp command_read_only?(two_file, rest) when two_file in ["uniq", "xxd"],
