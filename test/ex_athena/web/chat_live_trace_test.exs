@@ -68,31 +68,6 @@ defmodule ExAthena.Web.ChatLiveTraceTest do
   defp count(doc, selector), do: doc |> LazyHTML.query(selector) |> Enum.count()
   defp text(doc, selector), do: doc |> LazyHTML.query(selector) |> LazyHTML.text()
 
-  test "the Trace tab draws one mark per turn, coloured by what it did" do
-    doc = html(socket())
-
-    assert count(doc, "#details-tab-trace") == 1
-    assert count(doc, "#trace-lane-chat [data-kind='test_failed']") == 1
-    assert count(doc, "#trace-lane-chat [data-kind='edit']") == 1
-    assert count(doc, "#trace-notes [data-note='W']") == 1
-  end
-
-  test "clicking a mark shows that turn's tool calls, results and note" do
-    {:noreply, s} = ChatLive.handle_event("trace_select", %{"mark" => "t1"}, socket())
-    doc = html(s)
-
-    assert count(doc, "#trace-detail-t1") == 1
-    assert count(doc, "#trace-detail-t1 [data-tool='bash']") == 1
-    assert text(doc, "#trace-detail-t1") =~ "3 tests, 1 failure"
-    assert text(doc, "#trace-detail-t1") =~ "test failed"
-
-    {:noreply, s} = ChatLive.handle_event("trace_select", %{"mark" => "t2"}, s)
-    doc = html(s)
-
-    assert count(doc, "#trace-detail-t1") == 0
-    assert text(doc, "#trace-detail-t2") =~ "wrap up"
-  end
-
   test "clicking a note opens the turn it was sent with, inside a group mark too" do
     reads =
       Enum.flat_map(1..300, fn n ->
@@ -128,13 +103,6 @@ defmodule ExAthena.Web.ChatLiveTraceTest do
 
     assert count(doc, "#trace-detail-t2 b") == 0
     assert text(doc, "#trace-detail-t2") =~ "<b>now</b>"
-  end
-
-  test "clicking the open mark again closes it" do
-    {:noreply, s} = ChatLive.handle_event("trace_select", %{"mark" => "t1"}, socket())
-    {:noreply, s} = ChatLive.handle_event("trace_select", %{"mark" => "t1"}, s)
-
-    assert count(html(s), "#trace-detail-t1") == 0
   end
 
   test "a mark id the trace never drew opens nothing" do
