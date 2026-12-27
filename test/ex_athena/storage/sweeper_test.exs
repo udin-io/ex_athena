@@ -7,17 +7,6 @@ defmodule ExAthena.Storage.SweeperTest do
 
   describe "sweep/2" do
     @tag :tmp_dir
-    test "removes a session whose newest file is past the threshold", %{tmp_dir: tmp} do
-      root = Path.join(tmp, "sessions")
-      stale = session_tree(root, "stale", 45)
-
-      assert {:ok, removed} = Sweeper.sweep(root, 30 * @day)
-
-      refute File.exists?(stale)
-      assert removed == [stale]
-    end
-
-    @tag :tmp_dir
     test "keeps what is just under the threshold and removes what is just over", %{tmp_dir: tmp} do
       root = Path.join(tmp, "sessions")
       young = session_tree(root, "young", 29)
