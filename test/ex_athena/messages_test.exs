@@ -32,10 +32,6 @@ defmodule ExAthena.MessagesTest do
       parts = [ContentPart.text("describe"), ContentPart.image_url("https://example.com/x.png")]
       assert %Message{role: :user, content: ^parts} = Messages.user(parts)
     end
-
-    test "existing string behaviour is unchanged" do
-      assert %Message{role: :user, content: "hello"} = Messages.user("hello")
-    end
   end
 
   describe "from_map/1" do

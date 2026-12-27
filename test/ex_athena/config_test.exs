@@ -452,15 +452,12 @@ defmodule ExAthena.ConfigTest do
       assert {:error, :invalid_depth} = Config.set_request_queue_max_depth(:exo, -2)
     end
 
-    test "returns 10 for cloud providers" do
+    test "returns 10 for cloud and unknown providers" do
       assert Config.request_queue_max_depth(:openai) == 10
       assert Config.request_queue_max_depth(:anthropic) == 10
       assert Config.request_queue_max_depth(:claude) == 10
       assert Config.request_queue_max_depth(:gemini) == 10
       assert Config.request_queue_max_depth(:openrouter) == 10
-    end
-
-    test "returns 10 for unknown providers" do
       assert Config.request_queue_max_depth(:some_unknown_provider) == 10
     end
 
@@ -496,19 +493,17 @@ defmodule ExAthena.ConfigTest do
       :ok
     end
 
-    test "defaults to enabled when not configured" do
+    test "is enabled when not configured and when switched on" do
       Application.delete_env(:ex_athena, :request_queue)
+      assert Config.request_queue_enabled?()
+
+      Application.put_env(:ex_athena, :request_queue, enabled: true)
       assert Config.request_queue_enabled?()
     end
 
     test "explicit enabled: false is the kill switch" do
       Application.put_env(:ex_athena, :request_queue, enabled: false)
       refute Config.request_queue_enabled?()
-    end
-
-    test "returns true when enabled" do
-      Application.put_env(:ex_athena, :request_queue, enabled: true)
-      assert Config.request_queue_enabled?()
     end
   end
 end
