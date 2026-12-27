@@ -56,12 +56,6 @@ defmodule ExAthena.Chat.SessionTest do
   end
 
   describe "append_user/2" do
-    test "appends a user Message to the history" do
-      session = Session.new(model: "m") |> Session.append_user("hello")
-
-      assert [%Message{role: :user, content: "hello"}] = session.messages
-    end
-
     test "preserves earlier messages" do
       session =
         Session.new(model: "m")

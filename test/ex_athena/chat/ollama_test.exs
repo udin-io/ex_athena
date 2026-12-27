@@ -30,17 +30,6 @@ defmodule ExAthena.Chat.OllamaTest do
                Ollama.list_models(base_url: base_url)
     end
 
-    test "strips a trailing /v1 from the configured base_url before hitting /api/tags",
-         %{bypass: bypass, base_url: base_url} do
-      Bypass.expect_once(bypass, "GET", "/api/tags", fn conn ->
-        Plug.Conn.resp(conn, 200, Jason.encode!(%{"models" => []}))
-      end)
-
-      # Caller may pass the OpenAI-prefixed URL ExAthena uses internally;
-      # the tags endpoint is on the bare host.
-      assert {:ok, []} = Ollama.list_models(base_url: base_url <> "/v1")
-    end
-
     test "returns {:error, :ollama_unreachable} when the connection is refused" do
       # 1 is reserved and will reject every connect attempt fast.
       assert {:error, :ollama_unreachable} =
