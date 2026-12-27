@@ -104,8 +104,14 @@ defmodule ExAthena.Tools.Bash do
   )
 
   # gh: `gh <group> <verb>` is read-only only for these verbs
-  # (view/list/status/diff/checks); `gh api` can POST, so it is excluded.
+  # (view/list/status/diff/checks) of these groups. `gh api` can POST and read
+  # local files, and an extension or alias can do anything, so any other group
+  # is refused, whatever its second word is.
   @gh_readonly_verbs ~w(view list status diff checks)
+  @gh_readonly_groups ~w(
+    issue pr repo release run workflow label gist project ruleset cache org
+    discussion variable
+  )
 
   # mix tasks that only read project state. Excludes compile/test — they
   # execute arbitrary project code and write _build.
@@ -365,9 +371,21 @@ defmodule ExAthena.Tools.Bash do
   end
 
   defp gh_read_only?(["status" | _]), do: true
-  defp gh_read_only?(["auth", "status" | _]), do: true
+
+  # `--show-token` (or `-t`, also inside a group of short flags) prints the login.
+  defp gh_read_only?(["auth", "status" | args]) do
+    not Enum.any?(args, fn arg ->
+      guarded_long_flag?(arg, ["--show-token"]) or Regex.match?(~r/^-[^-]*t/, arg)
+    end)
+  end
+
   defp gh_read_only?(["search" | _]), do: true
-  defp gh_read_only?([_group, verb | _]) when verb in @gh_readonly_verbs, do: true
+
+  # gh skips a flag before the subcommand together with its value, so the group
+  # must come first for the second word to be the verb that runs.
+  defp gh_read_only?([group, verb | _]),
+    do: group in @gh_readonly_groups and verb in @gh_readonly_verbs
+
   defp gh_read_only?(_), do: false
 
   @impl true

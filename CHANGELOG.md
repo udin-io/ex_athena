@@ -60,6 +60,19 @@ ExAthena adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   can also name a file, and `allowed_roots` and `confine: true` did not apply to
   that file. The pattern can no longer be read as an option.
 
+- **The read-only check for `gh` lists the commands it allows**
+  ([#390](https://github.com/udin-io/ex_athena/issues/390)). It covers the `gh`
+  tool and `bash` in the read-only phase. The check looked at the second word
+  alone, so a command that sends data or changes something on GitHub could pass
+  as a read-only one.
+
+  It now allows the read verbs of `issue`, `pr`, `repo`, `release`, `run`,
+  `workflow`, `label`, `gist`, `project`, `ruleset`, `cache`, `org`,
+  `discussion` and `variable`, plus `search`, `status` and `auth status` without
+  its token flag. Every other
+  command is refused, and so is a flag before the subcommand. Write
+  `gh issue list --repo owner/name`, with the flags last.
+
 ## v0.22.3 — Installs without Phoenix
 
 ### Fixed

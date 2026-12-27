@@ -65,12 +65,29 @@ defmodule ExAthena.Tools.GhTest do
       assert msg =~ "read-only"
     end
 
-    test "rejects `gh api` (can POST)", %{ctx: ctx} do
-      assert {:error, {:not_read_only, _}} = Gh.execute(%{"command" => "api /repos"}, ctx)
+    # `status` and `list` are read verbs, but not of these commands.
+    @tag :sensitive
+    test "rejects `gh api`, unknown commands and a request for the login token", %{ctx: ctx} do
+      for cmd <- ["api /repos", "api status", "some-extension list", "auth status --show-token"] do
+        assert {:error, {:not_read_only, _}} = Gh.execute(%{"command" => cmd}, ctx)
+      end
+
+      assert {:ok, _out, _ui} = Gh.execute(%{"command" => "auth status"}, ctx)
     end
 
     test "rejects `gh issue edit` (verb not in the read-only set)", %{ctx: ctx} do
       assert {:error, {:not_read_only, _}} = Gh.execute(%{"command" => "issue edit 123"}, ctx)
+    end
+
+    # gh takes flags before the subcommand and skips their values, so the
+    # second word is not always the verb it runs.
+    @tag :sensitive
+    test "rejects a flag before the subcommand", %{ctx: ctx} do
+      assert {:error, {:not_read_only, _}} =
+               Gh.execute(%{"command" => "--repo view issue edit 123"}, ctx)
+
+      assert {:ok, _out, _ui} =
+               Gh.execute(%{"command" => "issue view 123 --repo owner/name"}, ctx)
     end
 
     test "missing command rejected", %{ctx: ctx} do
