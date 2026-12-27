@@ -111,6 +111,8 @@ defmodule ExAthena.ToolsTest do
   # why `read_summary` (absent from the hardcoded allow-list) was denied in the
   # read-only plan phase despite only ever reading a file.
   describe "read_only? classification of builtin specs" do
+    @describetag :sensitive
+
     defp flag(name) do
       Tools.builtins()
       |> Tools.resolve()

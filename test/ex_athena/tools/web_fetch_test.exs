@@ -62,18 +62,17 @@ defmodule ExAthena.Tools.WebFetchTest do
   end
 
   describe "SSRF guard" do
-    test "a confined run blocks a loopback/private host before fetching" do
-      ctx = ToolContext.new(cwd: ".", allowed_roots: ["."])
+    @describetag :sensitive
+
+    test "a run blocks loopback and private hosts, confined or not (default-deny)" do
+      ctx = ToolContext.new(cwd: ".")
+      confined = ToolContext.new(cwd: ".", allowed_roots: ["."])
 
       assert {:error, {:blocked_host, "localhost"}} =
-               WebFetch.execute(%{"url" => "http://localhost:5432/"}, ctx)
+               WebFetch.execute(%{"url" => "http://localhost:5432/"}, confined)
 
       assert {:error, {:blocked_host, "169.254.169.254"}} =
-               WebFetch.execute(%{"url" => "http://169.254.169.254/latest/meta-data/"}, ctx)
-    end
-
-    test "an UNCONFINED run blocks loopback/private hosts too (default-deny)" do
-      ctx = ToolContext.new(cwd: ".")
+               WebFetch.execute(%{"url" => "http://169.254.169.254/latest/meta-data/"}, confined)
 
       assert {:error, {:blocked_host, "localhost"}} =
                WebFetch.execute(%{"url" => "http://localhost:5432/"}, ctx)

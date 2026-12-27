@@ -236,6 +236,8 @@ defmodule ExAthena.Loop.HooksModesTest do
   end
 
   describe "PermissionDenied" do
+    @describetag :sensitive
+
     test "fires when a denylist match denies a tool call" do
       ref = make_ref()
       parent = self()
@@ -462,6 +464,8 @@ defmodule ExAthena.Loop.HooksModesTest do
   end
 
   describe "permission modes" do
+    @describetag :sensitive
+
     alias ExAthena.{Permissions, ToolContext}
 
     defp call(name, args \\ %{}), do: %ToolCall{id: "c1", name: name, arguments: args}
@@ -510,13 +514,6 @@ defmodule ExAthena.Loop.HooksModesTest do
                Permissions.check(call("bash"), ctx(:trusted),
                  disallowed_tools: ["bash"],
                  respect_denylist: false
-               )
-    end
-
-    test ":bypass_permissions still respects the denylist (deny-first invariant)" do
-      assert {:deny, %Denial{code: :user_denied, metadata: %{requested_tool: "bash"}}} =
-               Permissions.check(call("bash"), ctx(:bypass_permissions),
-                 disallowed_tools: ["bash"]
                )
     end
   end

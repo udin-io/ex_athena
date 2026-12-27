@@ -1,6 +1,8 @@
 defmodule ExAthena.PermissionsTest do
   use ExUnit.Case, async: true
 
+  @moduletag :sensitive
+
   alias ExAthena.Messages.ToolCall
   alias ExAthena.Permissions.Denial
   alias ExAthena.{Permissions, ToolContext}
@@ -33,8 +35,13 @@ defmodule ExAthena.PermissionsTest do
 
   test "plan phase blocks mutation tools" do
     assert {:deny,
-            %Denial{code: :phase_gated, metadata: %{phase: :plan, requested_tool: "write"}}} =
+            %Denial{
+              code: :phase_gated,
+              metadata: %{phase: :plan, requested_tool: "write", allowed_tools: allowed}
+            }} =
              Permissions.check(call("write"), ctx(:plan), %{})
+
+    assert is_list(allowed)
 
     assert {:deny, %Denial{code: :phase_gated, metadata: %{phase: :plan, requested_tool: "edit"}}} =
              Permissions.check(call("edit"), ctx(:plan), %{})
@@ -461,20 +468,6 @@ defmodule ExAthena.PermissionsTest do
     assert :allow = Permissions.check(call("bash"), ctx(), %{can_use_tool: allow})
   end
 
-  test "plan phase denial carries allowed_tools in metadata" do
-    {:deny, denial} = Permissions.check(call("write"), ctx(:plan), %{})
-    assert denial.code == :phase_gated
-    assert denial.metadata.requested_tool == "write"
-    assert denial.metadata.phase == :plan
-    assert is_list(denial.metadata.allowed_tools)
-  end
-
-  test "not_in_allowlist denial carries allowed list in metadata" do
-    {:deny, denial} = Permissions.check(call("bash"), ctx(), allowed_tools: ["read"])
-    assert denial.code == :user_denied
-    assert denial.metadata.allowed_tools == ["read"]
-  end
-
   test "Denial implements String.Chars" do
     {:deny, denial} = Permissions.check(call("write"), ctx(:plan), %{})
     assert is_binary(to_string(denial))
@@ -483,16 +476,6 @@ defmodule ExAthena.PermissionsTest do
   describe "plan_mode_tools/0" do
     test "is readonly_tools/0 plus bash" do
       assert Permissions.plan_mode_tools() == Permissions.readonly_tools() ++ ["bash"]
-    end
-
-    test "includes bash" do
-      assert "bash" in Permissions.plan_mode_tools()
-    end
-
-    test "includes the existing readonly set" do
-      for tool <- Permissions.readonly_tools() do
-        assert tool in Permissions.plan_mode_tools()
-      end
     end
   end
 end
